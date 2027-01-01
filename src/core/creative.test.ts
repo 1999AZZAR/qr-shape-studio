@@ -78,6 +78,7 @@ describe("creative QR options", () => {
     });
     const stack = wrapPoster({
       innerSvg: qr.svg,
+      innerModules: qr.modules + 8,
       width: 1024,
       background: "#ffd22e",
       accent: "#111827",
@@ -94,6 +95,7 @@ describe("creative QR options", () => {
 
     const wide = wrapPoster({
       innerSvg: qr.svg,
+      innerModules: qr.modules + 8,
       width: 1024,
       background: "#ffffff",
       accent: "#111827",

@@ -62,6 +62,19 @@ input[type="file"] {
   display: none;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 button {
   min-height: 44px;
 }
@@ -85,7 +98,7 @@ button {
 }
 
 .topbar {
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-6);
   padding-top: var(--space-4);
   border-top: 2px solid var(--color-strong-border);
 }
@@ -111,10 +124,10 @@ h2 {
 h1 {
   max-width: 16ch;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: clamp(2.2rem, 8vw, 8.75rem);
+  font-size: clamp(2rem, 5vw, 4.75rem);
   font-weight: 800;
   letter-spacing: -0.05em;
-  line-height: 0.82;
+  line-height: 0.92;
 }
 
 h2 {
@@ -122,11 +135,24 @@ h2 {
   font-weight: 900;
 }
 
+.variant-bar {
+  margin-bottom: var(--space-6);
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  grid-template-areas: "controls preview";
   gap: var(--space-8);
   align-items: start;
+}
+
+.controls {
+  grid-area: controls;
+}
+
+.preview-panel {
+  grid-area: preview;
 }
 
 .panel {
@@ -172,7 +198,7 @@ h2 {
 .section-index span {
   color: var(--color-accent);
   font-family: inherit;
-  font-size: clamp(2.5rem, 6vw, 3.8rem);
+  font-size: clamp(2.2rem, 4vw, 3rem);
   font-weight: 900;
   letter-spacing: -0.08em;
   line-height: 0.8;
@@ -203,10 +229,15 @@ label,
 legend {
   color: var(--color-text);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+fieldset legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
 }
 
 input,
@@ -225,9 +256,22 @@ input {
 }
 
 input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   accent-color: var(--color-accent);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.check-row input[type="checkbox"] {
+  flex: none;
 }
 
 textarea {
@@ -241,9 +285,15 @@ input:focus-visible,
 textarea:focus-visible,
 button:focus-visible,
 summary:focus-visible {
-  outline: 3px solid rgb(178 31 36 / 0.28);
+  outline: 3px solid var(--color-secondary);
   outline-offset: 2px;
-  border-color: var(--color-accent);
+  border-color: var(--color-secondary);
+}
+
+.upload-target:focus-within {
+  outline: 3px solid var(--color-secondary);
+  outline-offset: 2px;
+  border-color: var(--color-secondary);
 }
 
 .segmented {
@@ -315,7 +365,7 @@ summary:focus-visible {
 .segmented small {
   color: var(--color-muted);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
 }
 
 .segmented button.active,
@@ -356,7 +406,7 @@ summary:focus-visible {
 .shape-card small {
   color: var(--color-muted);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   line-height: 1.2;
   text-align: center;
 }
@@ -373,7 +423,7 @@ summary:focus-visible {
 }
 
 .shape-swatch.rounded {
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
 }
 
 .shape-swatch.circle {
@@ -411,6 +461,22 @@ summary:focus-visible {
 input[type="color"] {
   width: 48px;
   padding: 3px;
+}
+
+.hex-input {
+  width: 100%;
+  padding: 0 var(--space-2);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 0.78rem;
+  text-transform: lowercase;
+}
+
+.label-count {
+  float: right;
+  color: var(--color-muted);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 code {
@@ -469,6 +535,7 @@ code {
 }
 
 .upload-target {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -480,6 +547,37 @@ code {
   color: var(--color-text);
   cursor: pointer;
   text-align: center;
+}
+
+.upload-target input[type="file"] {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.logo-fieldset,
+.poster-box {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.poster-box {
+  margin: var(--space-4) 0 0;
+}
+
+.logo-fieldset legend,
+.poster-box legend {
+  padding: 0 var(--space-2) 0 0;
+  background: var(--color-surface);
 }
 
 .upload-target:hover {
@@ -538,6 +636,20 @@ input[type="range"] {
   overflow: hidden;
 }
 
+.empty-state {
+  display: grid;
+  place-items: center;
+  gap: var(--space-4);
+  max-width: 340px;
+  padding: var(--space-6);
+  text-align: center;
+  font-weight: 600;
+}
+
+.empty-state p {
+  margin: 0;
+}
+
 .preview.transparent {
   background-image:
     linear-gradient(45deg, rgb(33 29 25 / 0.11) 25%, transparent 25%),
@@ -556,18 +668,21 @@ input[type="range"] {
   display: grid;
   place-items: center;
   width: 100%;
-  max-width: 520px;
-  aspect-ratio: 1;
+  max-width: 568px;
   padding: var(--space-6);
 }
 
-.svg-frame svg {
+.svg-canvas {
+  width: 100%;
+}
+
+.svg-canvas svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.preview.busy .svg-frame {
+.preview.busy .svg-canvas {
   opacity: 0.35;
 }
 
@@ -617,6 +732,12 @@ input[type="range"] {
   font-weight: 500;
 }
 
+.scan-reset {
+  justify-self: start;
+  width: auto;
+  padding: 0 var(--space-4);
+}
+
 .error-state {
   max-width: 460px;
   color: var(--color-danger);
@@ -656,15 +777,28 @@ pre {
   line-height: 1.5;
 }
 
+@media (min-width: 981px) {
+  .preview-panel {
+    position: sticky;
+    top: var(--space-4);
+    max-height: calc(100vh - 2 * var(--space-4));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 @media (max-width: 980px) {
   .layout {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     align-items: stretch;
   }
 
   .preview-panel {
     min-height: auto;
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
 
   .app-shell {
@@ -683,7 +817,6 @@ pre {
 
   .preview {
     min-height: auto;
-    aspect-ratio: 1;
   }
 
   .topbar,

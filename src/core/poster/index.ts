@@ -2,6 +2,7 @@ export type PosterTemplate = "stack" | "wide" | "circle";
 
 export interface PosterOptions {
   innerSvg: string;
+  innerModules: number;
   width: number;
   template: PosterTemplate;
   title: string;
@@ -15,9 +16,11 @@ export interface PosterResult {
   svg: string;
   width: number;
   height: number;
+  scanModules: number;
 }
 
 const TEMPLATES = new Set<PosterTemplate>(["stack", "wide", "circle"]);
+const CHAR_WIDTH = 0.6;
 
 function escapeXml(value: string): string {
   return value
@@ -28,46 +31,50 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
+function maxCharsFor(width: number, fontSize: number, minimum = 4): number {
+  return Math.max(minimum, Math.floor(width / (fontSize * CHAR_WIDTH)));
+}
+
 function wrapText(text: string, maxChars: number, maxLines: number): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (!words.length) {
     return [];
   }
+  const tokens = words.flatMap((word) =>
+    word.length > maxChars ? word.match(new RegExp(`.{1,${maxChars}}`, "g")) ?? [word] : [word],
+  );
   const lines: string[] = [];
   let current = "";
   let truncated = false;
-  const allChars = words.join(" ").length;
-  for (const word of words) {
-    const parts = word.length > maxChars ? word.match(new RegExp(`.{1,${maxChars}}`, "g")) ?? [word] : [word];
-    for (const part of parts) {
-      const next = current ? `${current} ${part}` : part;
-      if (next.length <= maxChars) {
-        current = next;
-      } else {
-        if (current) {
-          lines.push(current);
-        }
-        if (lines.length >= maxLines) {
-          truncated = true;
-          break;
-        }
-        current = part;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    const next = current ? `${current} ${token}` : token;
+    if (next.length <= maxChars) {
+      current = next;
+    } else if (current) {
+      lines.push(current);
+      current = token;
+      if (lines.length >= maxLines) {
+        truncated = true;
+        break;
+      }
+    } else {
+      lines.push(token.slice(0, maxChars));
+      if (lines.length >= maxLines) {
+        truncated = true;
+        break;
       }
     }
-    if (truncated) {
-      break;
-    }
   }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-  } else if (current && lines.length >= maxLines) {
-    truncated = true;
+  if (!truncated && current) {
+    if (lines.length < maxLines) {
+      lines.push(current);
+    } else {
+      truncated = true;
+    }
   }
   if (truncated && lines.length) {
-    const kept = lines.join(" ").length;
-    if (kept < allChars) {
-      lines[lines.length - 1] = `${lines[lines.length - 1].replace(/[\s,.;:!?-]+$/, "")}…`;
-    }
+    lines[lines.length - 1] = `${lines[lines.length - 1].replace(/[\s,.;:!?-]+$/, "")}…`;
   }
   return lines;
 }
@@ -75,17 +82,18 @@ function wrapText(text: string, maxChars: number, maxLines: number): string[] {
 function textBlock(
   lines: string[],
   x: number,
-  startY: number,
+  top: number,
   lineHeight: number,
   fontSize: number,
   fill: string,
   anchor: "start" | "middle" = "middle",
   weight = 800,
 ): string {
+  const baselineOffset = fontSize * 0.82;
   return lines
     .map(
       (line, index) =>
-        `<text x="${x}" y="${startY + index * lineHeight}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${escapeXml(fill)}">${escapeXml(line)}</text>`,
+        `<text x="${x}" y="${top + baselineOffset + index * lineHeight}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${escapeXml(fill)}">${escapeXml(line)}</text>`,
     )
     .join("");
 }
@@ -109,178 +117,216 @@ export function wrapPoster(options: PosterOptions): PosterResult {
     throw new Error("A generated QR SVG is required before making a poster");
   }
   const width = Math.round(Math.max(256, options.width));
+  const widthValue = width;
   const background = options.background;
   const accent = options.accent;
-  const qrBackground = "#ffffff";
   const title = options.title.trim();
   const subtitle = options.subtitle.trim();
   const footer = options.footer.trim();
-
-  let height: number;
-  if (options.template === "stack") {
-    height = Math.round(width * 1.32);
-  } else if (options.template === "wide") {
-    height = Math.round(width * 0.62);
-  } else {
-    height = Math.round(width * 1.18);
-  }
-
-  const qrSize = Math.round(
-    options.template === "stack"
-      ? width * 0.64
-      : options.template === "wide"
-        ? Math.min(height * 0.72, width * 0.4)
-        : width * 0.56,
-  );
-
   const { content: innerContent, viewBox: innerViewBox } = splitInnerSvg(options.innerSvg);
 
-  const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="QR poster">`,
-    "<title>QR poster</title>",
-    `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(background)}"/>`,
-  ];
+  let height: number;
+  let qrSize: number;
+  const parts: string[] = [];
 
   if (options.template === "stack") {
     const pad = Math.round(width * 0.07);
-    const titleSize = Math.round(width * 0.095);
+    const contentWidth = width - pad * 2;
+    const titleSize = Math.round(width * 0.09);
     const subtitleSize = Math.round(width * 0.036);
-    const footerSize = Math.round(width * 0.034);
-    const qrX = Math.round((width - qrSize) / 2);
-    const qrY = Math.round(height * 0.255);
+    const footerSize = Math.round(width * 0.032);
+    qrSize = Math.round(width * 0.62);
     const platePad = Math.round(qrSize * 0.045);
-    const footerHeight = Math.round(height * 0.085);
-    const footerY = height - pad - footerHeight;
+    const plateSize = qrSize + platePad * 2;
+    const titleLineHeight = titleSize * 1.05;
+    const subtitleLineHeight = subtitleSize * 1.35;
+    const footerLineHeight = footerSize * 1.25;
+    const titleLines = wrapText(title, maxCharsFor(contentWidth, titleSize, 8), 3);
+    const subtitleLines = subtitle ? wrapText(subtitle, maxCharsFor(contentWidth, subtitleSize, 16), 3) : [];
+    const footerLines = footer
+      ? wrapText(footer, maxCharsFor(contentWidth - footerSize * 1.6, footerSize, 10), 2)
+      : [];
+    const footerHeight = footerLines.length
+      ? Math.max(footerSize * 2.2, footerLines.length * footerLineHeight + footerSize * 1.1)
+      : 0;
+
+    let cursor = pad;
+    const titleTop = cursor;
+    cursor += titleLines.length * titleLineHeight;
+    let subtitleTop = cursor;
+    if (subtitleLines.length) {
+      cursor += titleLines.length ? subtitleSize * 0.45 : 0;
+      subtitleTop = cursor;
+      cursor += subtitleLines.length * subtitleLineHeight;
+    }
+    const topBlockBottom = cursor;
+    if (topBlockBottom > pad) {
+      cursor += width * 0.05;
+    }
+    const plateTop = cursor;
+    cursor += plateSize;
+    let footerTop = cursor;
+    if (footerLines.length) {
+      cursor += width * 0.055;
+      footerTop = cursor;
+      cursor += footerHeight;
+    }
+    height = Math.max(Math.round(width * 1.2), Math.round(cursor + pad));
+    const plateX = Math.round((width - plateSize) / 2);
+
     parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="QR poster">`,
+      "<title>QR poster</title>",
+      `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(background)}"/>`,
       `<circle cx="${width - pad * 0.5}" cy="${pad * 0.7}" r="${Math.round(width * 0.16)}" fill="${escapeXml(accent)}" opacity="0.12"/>`,
       `<circle cx="${pad * 0.5}" cy="${height - pad * 0.8}" r="${Math.round(width * 0.13)}" fill="${escapeXml(accent)}" opacity="0.12"/>`,
       `<rect x="${pad}" y="${pad * 0.7}" width="${Math.round(width * 0.22)}" height="8" rx="4" fill="${escapeXml(accent)}"/>`,
     );
-    const titleLines = wrapText(title, 18, 2);
-    parts.push(textBlock(titleLines, width / 2, pad + titleSize, titleSize * 1.05, titleSize, accent));
-    const afterTitle = pad + titleSize + titleLines.length * titleSize * 1.05;
-    if (subtitle) {
-      const subLines = wrapText(subtitle, 38, 2);
-      parts.push(
-        textBlock(
-          subLines,
-          width / 2,
-          afterTitle + subtitleSize * 0.2,
-          subtitleSize * 1.35,
-          subtitleSize,
-          accent,
-          "middle",
-          600,
-        ),
-      );
+    if (titleLines.length) {
+      parts.push(textBlock(titleLines, widthValue / 2, titleTop, titleLineHeight, titleSize, accent));
+    }
+    if (subtitleLines.length) {
+      parts.push(textBlock(subtitleLines, widthValue / 2, subtitleTop, subtitleLineHeight, subtitleSize, accent, "middle", 600));
     }
     parts.push(
-      `<rect x="${qrX - platePad}" y="${qrY - platePad}" width="${qrSize + platePad * 2}" height="${qrSize + platePad * 2}" rx="${Math.round(qrSize * 0.06)}" fill="${escapeXml(qrBackground)}"/>`,
-      `<svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${escapeXml(innerViewBox)}">${innerContent}</svg>`,
+      `<rect x="${plateX}" y="${plateTop}" width="${plateSize}" height="${plateSize}" rx="${Math.round(qrSize * 0.06)}" fill="#ffffff"/>`,
+      `<svg x="${plateX + platePad}" y="${plateTop + platePad}" width="${qrSize}" height="${qrSize}" viewBox="${escapeXml(innerViewBox)}">${innerContent}</svg>`,
     );
-    if (footer) {
+    if (footerLines.length) {
       parts.push(
-        `<rect x="${pad}" y="${footerY}" width="${width - pad * 2}" height="${footerHeight}" rx="${footerHeight / 2}" fill="${escapeXml(accent)}"/>`,
+        `<rect x="${pad}" y="${footerTop}" width="${contentWidth}" height="${footerHeight}" rx="${footerHeight / 2}" fill="${escapeXml(accent)}"/>`,
       );
-      const footerLines = wrapText(footer, 34, 1);
-      parts.push(
-        textBlock(
-          footerLines,
-          width / 2,
-          footerY + footerHeight * 0.62,
-          footerSize * 1.2,
-          footerSize,
-          background,
-          "middle",
-          800,
-        ),
-      );
+      const footerTextTop = footerTop + (footerHeight - footerLines.length * footerLineHeight) / 2 + footerSize * 0.1;
+      parts.push(textBlock(footerLines, widthValue / 2, footerTextTop, footerLineHeight, footerSize, background, "middle", 800));
     }
+    parts.push("</svg>");
   } else if (options.template === "wide") {
-    const pad = Math.round(height * 0.085);
-    const qrX = pad;
-    const qrY = Math.round((height - qrSize) / 2);
-    const textX = qrX + qrSize + Math.round(width * 0.055);
-    const maxTextWidth = width - textX - pad;
-    const titleSize = Math.round(height * 0.145);
-    const subtitleSize = Math.round(height * 0.046);
-    const footerSize = Math.round(height * 0.042);
+    const pad = Math.round(width * 0.055);
+    const gap = Math.round(width * 0.04);
+    qrSize = Math.round(width * 0.34);
     const platePad = Math.round(qrSize * 0.05);
+    const plateSize = qrSize + platePad * 2;
+    const textX = pad + plateSize + gap;
+    const rightWidth = width - textX - pad;
+    const titleSize = Math.round(Math.max(14, width * 0.064));
+    const subtitleSize = Math.round(Math.max(11, width * 0.028));
+    const footerSize = Math.round(Math.max(10, width * 0.025));
+    const titleLineHeight = titleSize * 1.05;
+    const subtitleLineHeight = subtitleSize * 1.35;
+    const footerLineHeight = footerSize * 1.25;
+    const titleLines = wrapText(title, maxCharsFor(rightWidth, titleSize, 6), 3);
+    const subtitleLines = subtitle ? wrapText(subtitle, maxCharsFor(rightWidth, subtitleSize, 12), 4) : [];
+    const footerLines = footer
+      ? wrapText(footer, maxCharsFor(rightWidth - footerSize * 1.6, footerSize, 10), 2)
+      : [];
+    const pillHeight = footerLines.length
+      ? Math.max(footerSize * 2.1, footerLines.length * footerLineHeight + footerSize * 1.1)
+      : 0;
+    const titleHeight = titleLines.length * titleLineHeight;
+    const subtitleHeight = subtitleLines.length * subtitleLineHeight;
+    const subtitleGap = titleLines.length && subtitleLines.length ? titleSize * 0.35 : 0;
+    const footerGap = footerLines.length && (titleLines.length || subtitleLines.length) ? footerSize * 0.95 : 0;
+    const textHeight = titleHeight + subtitleGap + subtitleHeight + footerGap + pillHeight;
+    height = Math.max(
+      Math.round(width * 0.5),
+      Math.max(plateSize, Math.round(textHeight)) + pad * 2,
+    );
+    const plateTop = Math.round((height - plateSize) / 2);
+    const textTop = Math.round((height - textHeight) / 2);
+
     parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="QR poster">`,
+      "<title>QR poster</title>",
+      `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(background)}"/>`,
       `<rect x="0" y="0" width="${Math.round(width * 0.018)}" height="${height}" fill="${escapeXml(accent)}"/>`,
       `<circle cx="${width - pad * 0.4}" cy="${pad * 0.35}" r="${Math.round(height * 0.2)}" fill="${escapeXml(accent)}" opacity="0.12"/>`,
-      `<rect x="${qrX - platePad}" y="${qrY - platePad}" width="${qrSize + platePad * 2}" height="${qrSize + platePad * 2}" rx="${Math.round(qrSize * 0.07)}" fill="${escapeXml(qrBackground)}"/>`,
-      `<svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${escapeXml(innerViewBox)}">${innerContent}</svg>`,
+      `<rect x="${pad}" y="${plateTop}" width="${plateSize}" height="${plateSize}" rx="${Math.round(qrSize * 0.07)}" fill="#ffffff"/>`,
+      `<svg x="${pad + platePad}" y="${plateTop + platePad}" width="${qrSize}" height="${qrSize}" viewBox="${escapeXml(innerViewBox)}">${innerContent}</svg>`,
     );
-    const titleChars = Math.max(8, Math.floor(maxTextWidth / (titleSize * 0.56)));
-    const titleLines = wrapText(title, titleChars, 2);
-    const titleY = Math.round(height * 0.24);
-    parts.push(textBlock(titleLines, textX, titleY, titleSize * 1.02, titleSize, accent, "start"));
-    let cursor = titleY + (titleLines.length - 1) * titleSize * 1.02 + subtitleSize * 1.6;
-    if (subtitle) {
-      const subChars = Math.max(12, Math.floor(maxTextWidth / (subtitleSize * 0.52)));
-      const subLines = wrapText(subtitle, subChars, 3);
-      parts.push(textBlock(subLines, textX, cursor, subtitleSize * 1.4, subtitleSize, accent, "start", 600));
-      cursor += subLines.length * subtitleSize * 1.4;
+    let cursor = textTop;
+    if (titleLines.length) {
+      parts.push(textBlock(titleLines, textX, cursor, titleLineHeight, titleSize, accent, "start"));
+      cursor += titleHeight + subtitleGap;
     }
-    if (footer) {
-      const footerChars = Math.max(12, Math.floor(maxTextWidth / (footerSize * 0.52)));
-      const footerLines = wrapText(footer, footerChars, 2);
-      const pillHeight = Math.round(footerSize * 2.1);
-      const pillWidth = Math.min(
-        maxTextWidth,
-        Math.max(...footerLines.map((line) => line.length)) * footerSize * 0.56 + footerSize * 1.6,
-      );
-      const pillY = Math.min(height - pad - pillHeight, cursor + height * 0.04);
-      parts.push(
-        `<rect x="${textX}" y="${pillY}" width="${pillWidth}" height="${pillHeight}" rx="${pillHeight / 2}" fill="${escapeXml(accent)}"/>`,
-      );
-      parts.push(
-        textBlock(
-          footerLines.slice(0, 1),
-          textX + pillWidth / 2,
-          pillY + pillHeight * 0.63,
-          footerSize * 1.2,
-          footerSize,
-          background,
-          "middle",
-          800,
-        ),
-      );
+    if (subtitleLines.length) {
+      parts.push(textBlock(subtitleLines, textX, cursor, subtitleLineHeight, subtitleSize, accent, "start", 600));
+      cursor += subtitleHeight + footerGap;
     }
+    if (footerLines.length) {
+      const longest = Math.max(...footerLines.map((line) => line.length));
+      const pillWidth = Math.min(rightWidth, longest * footerSize * CHAR_WIDTH + footerSize * 1.6);
+      parts.push(
+        `<rect x="${textX}" y="${cursor}" width="${pillWidth}" height="${pillHeight}" rx="${pillHeight / 2}" fill="${escapeXml(accent)}"/>`,
+      );
+      const footerTextTop = cursor + (pillHeight - footerLines.length * footerLineHeight) / 2 + footerSize * 0.1;
+      parts.push(textBlock(footerLines, textX + pillWidth / 2, footerTextTop, footerLineHeight, footerSize, background, "middle", 800));
+    }
+    parts.push("</svg>");
   } else {
-    const cx = width / 2;
-    const cy = Math.round(height * 0.41);
+    const pad = Math.round(width * 0.06);
+    qrSize = Math.round(width * 0.52);
+    const discRadius = Math.round(qrSize * 0.72);
+    const cx = widthValue / 2;
+    const cy = pad + Math.round(discRadius * 1.13);
+    const discBottom = cy + Math.round(discRadius * 1.13);
+    const titleSize = Math.round(width * 0.075);
+    const subtitleSize = Math.round(width * 0.034);
+    const footerSize = Math.round(width * 0.031);
+    const titleLineHeight = titleSize * 1.05;
+    const subtitleLineHeight = subtitleSize * 1.35;
+    const footerLineHeight = footerSize * 1.35;
+    const titleLines = wrapText(title, maxCharsFor(width - pad * 2, titleSize, 8), 3);
+    const subtitleLines = subtitle ? wrapText(subtitle, maxCharsFor(width - pad * 2, subtitleSize, 16), 3) : [];
+    const footerLines = footer ? wrapText(footer, maxCharsFor(width - pad * 2, footerSize, 12), 3) : [];
+
+    let cursor = discBottom + Math.round(width * 0.055);
+    const titleTop = cursor;
+    cursor += titleLines.length * titleLineHeight;
+    let subtitleTop = cursor;
+    if (subtitleLines.length) {
+      cursor += titleLines.length ? subtitleSize * 0.45 : 0;
+      subtitleTop = cursor;
+      cursor += subtitleLines.length * subtitleLineHeight;
+    }
+    let footerTop = cursor;
+    if (footerLines.length) {
+      cursor += (titleLines.length || subtitleLines.length) ? footerSize * 0.9 : 0;
+      footerTop = cursor;
+      cursor += footerLines.length * footerLineHeight;
+    }
+    height = Math.max(Math.round(width * 1.12), Math.round(cursor + pad));
     const qrX = Math.round(cx - qrSize / 2);
     const qrY = Math.round(cy - qrSize / 2);
-    const discRadius = Math.round(qrSize * 0.72);
-    const titleSize = Math.round(width * 0.082);
-    const subtitleSize = Math.round(width * 0.034);
-    const footerSize = Math.round(width * 0.032);
+
     parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="QR poster">`,
+      "<title>QR poster</title>",
+      `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(background)}"/>`,
       `<circle cx="${cx}" cy="${cy}" r="${Math.round(discRadius * 1.13)}" fill="${escapeXml(accent)}" opacity="0.14"/>`,
-      `<circle cx="${cx}" cy="${cy}" r="${discRadius}" fill="${escapeXml(qrBackground)}"/>`,
+      `<circle cx="${cx}" cy="${cy}" r="${discRadius}" fill="#ffffff"/>`,
       `<circle cx="${cx}" cy="${cy}" r="${Math.round(discRadius * 1.07)}" fill="none" stroke="${escapeXml(accent)}" stroke-width="${Math.max(3, Math.round(width * 0.012))}"/>`,
       `<svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${escapeXml(innerViewBox)}">${innerContent}</svg>`,
     );
-    const baseY = Math.round(height * 0.78);
-    const titleLines = wrapText(title, 20, 2);
-    parts.push(textBlock(titleLines, cx, baseY, titleSize * 1.04, titleSize, accent));
-    let cursor = baseY + (titleLines.length - 1) * titleSize * 1.04 + subtitleSize * 1.55;
-    if (subtitle) {
-      const subLines = wrapText(subtitle, 42, 2);
-      parts.push(textBlock(subLines, cx, cursor, subtitleSize * 1.35, subtitleSize, accent, "middle", 600));
-      cursor += subLines.length * subtitleSize * 1.35;
+    if (titleLines.length) {
+      parts.push(textBlock(titleLines, cx, titleTop, titleLineHeight, titleSize, accent));
     }
-    if (footer) {
-      const footerLines = wrapText(footer, 44, 2);
-      parts.push(textBlock(footerLines, cx, cursor + footerSize * 0.85, footerSize * 1.35, footerSize, accent, "middle", 700));
+    if (subtitleLines.length) {
+      parts.push(textBlock(subtitleLines, cx, subtitleTop, subtitleLineHeight, subtitleSize, accent, "middle", 600));
+    }
+    if (footerLines.length) {
+      parts.push(textBlock(footerLines, cx, footerTop, footerLineHeight, footerSize, accent, "middle", 700));
     }
     parts.push(
-      `<circle cx="${cx}" cy="${Math.round(height * 0.13)}" r="${Math.round(width * 0.022)}" fill="${escapeXml(accent)}"/>`,
+      `<circle cx="${cx}" cy="${Math.round(height * (pad / width) + width * 0.02)}" r="${Math.round(width * 0.022)}" fill="${escapeXml(accent)}"/>`,
     );
+    parts.push("</svg>");
   }
 
-  parts.push("</svg>");
-  return { svg: parts.join(""), width, height };
+  const innerModules = Math.max(1, options.innerModules);
+  return {
+    svg: parts.join(""),
+    width,
+    height,
+    scanModules: innerModules * (width / qrSize),
+  };
 }

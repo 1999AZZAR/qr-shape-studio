@@ -15,8 +15,13 @@ const BUDGET: Record<Look, { first: number; rush: number }> = {
   icons: { first: 2200, rush: 1500 },
 };
 
-const ROUNDS = 3;
+export const ART_ROUNDS = 3;
 const WORKER_TIMEOUT_BUFFER_MS = 2500;
+
+export interface ArtProgress {
+  round: number;
+  rounds: number;
+}
 
 export interface GeneratedArt {
   art: Art;
@@ -31,6 +36,7 @@ export interface GenerateArtOptions {
   message?: string;
   look: Look;
   signal?: AbortSignal;
+  onProgress?: (progress: ArtProgress) => void;
 }
 
 /** "example.com/x" is meant as a link, so give it a scheme phones will open. */
@@ -79,7 +85,7 @@ function getWorkers(): Worker[] {
     return workers;
   }
   try {
-    const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+    const count = Math.min(6, Math.max(2, navigator.hardwareConcurrency || 4));
     workers = Array.from(
       { length: count },
       () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
@@ -188,25 +194,31 @@ export async function generateArt({
   message: rawMessage = "",
   look,
   signal,
+  onProgress,
 }: GenerateArtOptions): Promise<GeneratedArt> {
   const text = normalizeQRText(rawText);
   if (!text) {
-    throw new Error("Paste content and I'll draw it.");
+    throw new Error("Enter a link or some text to generate a QR code.");
   }
   if (!canDraw(text, look)) {
     throw new Error(
-      look === "doodle" && versionFor(text) !== null
-        ? "That link is too long to doodle. Try the icons style, or a shorter link."
-        : "That link is too long to doodle. Try a shorter one.",
+      look === "icons"
+        ? "That content is too long for Icons. Try shorter content or another variant."
+        : versionFor(text) !== null
+          ? "That content is too long to doodle. Try Icons or a shorter link."
+          : "That content is too long to doodle. Try a shorter link.",
     );
   }
 
   const message = writable(rawMessage.trim()) || defaultMessage(text, look);
+  const userProvidedMessage = rawMessage.trim().length > 0;
+  let fallbackPage: { art: Art; modules: number } | null = null;
 
-  for (let round = 0; round < ROUNDS; round += 1) {
+  for (let round = 0; round < ART_ROUNDS; round += 1) {
     if (signal?.aborted) {
       throw abortError();
     }
+    onProgress?.({ round: round + 1, rounds: ART_ROUNDS });
     const budget = BUDGET[look];
     const job: SearchJob = {
       text,
@@ -226,12 +238,16 @@ export async function generateArt({
       }
       const modules = modulesOf(art);
       let scansInEveryInk = true;
+      let blackPassed = false;
       for (const ink of ART_INKS) {
         if (signal?.aborted) {
           throw abortError();
         }
         const svg = renderArtSvg(art, ink.value, modules * 10);
         const ok = await isReadable(svg, modules, text, () => Boolean(signal?.aborted));
+        if (ink.value === "#000000" && ok) {
+          blackPassed = true;
+        }
         if (!ok) {
           scansInEveryInk = false;
           break;
@@ -240,8 +256,22 @@ export async function generateArt({
       if (scansInEveryInk) {
         return { art, text, message, look, modules };
       }
+      if (blackPassed && !fallbackPage) {
+        fallbackPage = { art, modules };
+      }
     }
   }
 
-  throw new Error("Couldn't get that one to scan. Shuffle to try again, or use a shorter message.");
+  if (signal?.aborted) {
+    throw abortError();
+  }
+  if (fallbackPage) {
+    return { art: fallbackPage.art, text, message, look, modules: fallbackPage.modules };
+  }
+
+  throw new Error(
+    userProvidedMessage
+      ? "Couldn't get that one to scan. Shuffle to try again, or use a shorter message."
+      : "Couldn't get that one to scan. Shuffle to try again.",
+  );
 }
