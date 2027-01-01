@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import type { Art } from "./engine/index.js";
+import {
+  canDraw,
+  defaultMessage,
+  modulesOf,
+  normalizeQRText,
+  renderArtSvg,
+} from "./generate";
+
+describe("doodle variants", () => {
+  it("normalises bare domains into links", () => {
+    expect(normalizeQRText("example.com/path")).toBe("https://example.com/path");
+    expect(normalizeQRText("https://example.com")).toBe("https://example.com");
+    expect(normalizeQRText("hello world")).toBe("hello world");
+  });
+
+  it("derives the default handwritten message from the link", () => {
+    expect(defaultMessage("https://www.example.com/path", "doodle")).toBe("hi! visit example.com");
+    expect(defaultMessage("hello", "doodle")).toBe("hi! scan me");
+    expect(defaultMessage("https://example.com", "icons")).toBe("Hi!");
+  });
+
+  it("reports whether a look can encode the content", () => {
+    expect(canDraw("https://example.com", "doodle")).toBe(true);
+    expect(canDraw("https://example.com", "icons")).toBe(true);
+    expect(canDraw("x".repeat(2000), "doodle")).toBe(false);
+    expect(canDraw("x".repeat(2000), "icons")).toBe(false);
+  });
+
+  it("counts the quiet zone per look", () => {
+    const doodle = { size: 29, strokes: [], doodles: [], score: 0 } as unknown as Art;
+    const icons = { style: "icons", quiet: 4, size: 57, strokes: [], doodles: [], score: 0 } as unknown as Art;
+    expect(modulesOf(doodle)).toBe(35);
+    expect(modulesOf(icons)).toBe(65);
+  });
+
+  it("renders a sized SVG in the requested ink", () => {
+    const art = {
+      size: 21,
+      strokes: [{ pts: [[1, 1], [4, 4]], closed: false, pen: 0.5, group: 0 }],
+      bites: [],
+      dots: [[3, 3]],
+      doodles: [],
+      matrix: [],
+      score: 0,
+    } as unknown as Art;
+    const svg = renderArtSvg(art, "#1c3aa9", 512);
+    expect(svg).toContain('<svg width="512" height="512"');
+    expect(svg).toContain('viewBox="-3 -3 27 27"');
+    expect(svg).toContain('stroke="#1c3aa9"');
+  });
+});

@@ -1,4 +1,4 @@
-import { Download, FileCode2, ImagePlus, X } from "lucide-react";
+import { Download, FileCode2, ImagePlus, Shuffle, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   type DotShape,
@@ -6,6 +6,23 @@ import {
   type QRBackground,
   generateQRCode,
 } from "./core/qr";
+import { writable } from "./core/doodle/engine/index.js";
+import {
+  ART_INKS,
+  defaultMessage,
+  generateArt,
+  normalizeQRText,
+  renderArtSvg,
+  type GeneratedArt,
+} from "./core/doodle/generate";
+
+type Variant = "classic" | "doodle" | "icons";
+
+const VARIANTS: Array<{ value: Variant; label: string; detail: string }> = [
+  { value: "classic", label: "Classic", detail: "Shapes & logo" },
+  { value: "doodle", label: "Doodle", detail: "Hand-drawn" },
+  { value: "icons", label: "Icons", detail: "Flat colour" },
+];
 
 const ERROR_LEVELS: Array<{ value: ErrorCorrection; label: string; detail: string }> = [
   { value: "L", label: "L", detail: "~7%" },
@@ -61,6 +78,12 @@ function downloadPng(svg: string, size: number): void {
 
 export function App() {
   const [data, setData] = useState("https://glassgallery.my.id");
+  const [variant, setVariant] = useState<Variant>("classic");
+  const [message, setMessage] = useState("");
+  const [ink, setInk] = useState<string>(ART_INKS[0].value);
+  const [shuffleNonce, setShuffleNonce] = useState(0);
+  const [artResult, setArtResult] = useState<GeneratedArt | null>(null);
+  const [artGenerating, setArtGenerating] = useState(false);
   const [errorCorrection, setErrorCorrection] = useState<ErrorCorrection>("H");
   const [shape, setShape] = useState<DotShape>("rounded");
   const [finderShape, setFinderShape] = useState<DotShape>("square");
@@ -83,14 +106,16 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
 
-  // Debounce the QR data input to prevent stuttering on long inputs
+  // Debounce text inputs to prevent stuttering on long inputs
   const [debouncedData, setDebouncedData] = useState(data);
+  const [debouncedMessage, setDebouncedMessage] = useState(message);
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedData(data);
+      setDebouncedMessage(message);
     }, 300);
     return () => clearTimeout(handler);
-  }, [data]);
+  }, [data, message]);
 
 
   const handleLogoUpload = (file: File | undefined) => {
@@ -176,7 +201,11 @@ export function App() {
   );
 
   useEffect(() => {
+    if (variant !== "classic") {
+      return;
+    }
     let cancelled = false;
+    setError(null);
 
     generateQRCode(qrConfig)
       .then((result) => {
@@ -197,7 +226,59 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [qrConfig]);
+  }, [qrConfig, variant]);
+
+  useEffect(() => {
+    if (variant === "classic") {
+      return;
+    }
+    if (!normalizeQRText(debouncedData)) {
+      setArtResult(null);
+      setArtGenerating(false);
+      setError("Paste content and I'll draw it.");
+      return;
+    }
+    const controller = new AbortController();
+    setArtGenerating(true);
+    setError(null);
+
+    generateArt({
+      text: debouncedData,
+      message: debouncedMessage,
+      look: variant,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setArtResult(result);
+        setArtGenerating(false);
+        setError(null);
+      })
+      .catch((unknownError: unknown) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setArtResult(null);
+        setArtGenerating(false);
+        setError(unknownError instanceof Error ? unknownError.message : "Unable to draw a QR code");
+      });
+
+    return () => controller.abort();
+  }, [variant, debouncedData, debouncedMessage, shuffleNonce]);
+
+  const artSvg = useMemo(
+    () => (artResult ? renderArtSvg(artResult.art, ink, size) : ""),
+    [artResult, ink, size],
+  );
+  const outputSvg = variant === "classic" ? svg : artSvg;
+  const outputModules = variant === "classic" ? modules : artResult ? artResult.art.size : 0;
+  const drawing = variant !== "classic" && artGenerating;
+  const messageTrimmed = message.trim().replace(/ +/g, " ");
+  const messageNote =
+    messageTrimmed && writable(messageTrimmed) !== messageTrimmed ? "Skipped what the pen can’t write." : "";
+  const messagePlaceholder = defaultMessage(normalizeQRText(data), variant === "icons" ? "icons" : "doodle");
 
   return (
     <main className="app-shell">
@@ -216,6 +297,24 @@ export function App() {
               <p>Configuration record</p>
             </div>
 
+            <fieldset className="field-group">
+              <legend>Variant</legend>
+              <div className="segmented three">
+                {VARIANTS.map((option) => (
+                  <button
+                    aria-pressed={variant === option.value}
+                    className={variant === option.value ? "active" : ""}
+                    key={option.value}
+                    onClick={() => setVariant(option.value)}
+                    type="button"
+                  >
+                    <span>{option.label}</span>
+                    <small>{option.detail}</small>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
             <div className="field-group">
               <label htmlFor="qr-data">Content</label>
               <textarea
@@ -227,6 +326,8 @@ export function App() {
               />
             </div>
 
+            {variant === "classic" ? (
+              <>
             <fieldset className="field-group">
               <legend>Error correction</legend>
               <div className="segmented four">
@@ -476,6 +577,73 @@ export function App() {
                 </div>
               ) : null}
             </fieldset>
+              </>
+            ) : (
+              <>
+                <div className="field-group">
+                  <label htmlFor="qr-message">Message on the code</label>
+                  <input
+                    id="qr-message"
+                    type="text"
+                    maxLength={44}
+                    value={message}
+                    placeholder={messagePlaceholder}
+                    onChange={(event) => setMessage(event.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  {messageNote ? (
+                    <p className="field-note" role="status">
+                      {messageNote}
+                    </p>
+                  ) : null}
+                </div>
+
+                <fieldset className="field-group">
+                  <legend>Ink</legend>
+                  <div className="ink-grid">
+                    {ART_INKS.map((option) => (
+                      <button
+                        aria-label={option.name}
+                        aria-pressed={ink === option.value}
+                        className={ink === option.value ? "shape-card active" : "shape-card"}
+                        key={option.value}
+                        onClick={() => setInk(option.value)}
+                        title={option.name}
+                        type="button"
+                      >
+                        <span
+                          className="shape-swatch circle"
+                          style={{ background: option.value }}
+                          aria-hidden="true"
+                        />
+                        <span>{option.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <div className="field-group">
+                  <label htmlFor="size">Size</label>
+                  <input
+                    id="size"
+                    type="number"
+                    min="128"
+                    max="4096"
+                    step="128"
+                    value={size}
+                    onChange={(event) => setSize(event.target.valueAsNumber)}
+                  />
+                </div>
+
+                <p className="field-note">
+                  {variant === "doodle"
+                    ? "Hand-drawn marker page with doodles and handwriting."
+                    : "Tidy grid of bold icons with flat colour."}{" "}
+                  Every drawing is checked to scan in all five inks.
+                </p>
+              </>
+            )}
           </form>
 
           <section className="panel preview-panel" aria-label="QR code preview">
@@ -487,28 +655,63 @@ export function App() {
             <div className="preview-toolbar">
               <div>
                 <p className="eyebrow">Live Preview</p>
-                <h2>{modules ? `${modules} x ${modules} modules` : "Waiting for input"}</h2>
+                <h2>{drawing ? "Drawing…" : outputModules ? `${outputModules} x ${outputModules} modules` : "Waiting for input"}</h2>
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button className="primary-button" type="button" disabled={!svg || !!error} onClick={() => downloadSvg(svg)}>
+              <div className="toolbar-actions">
+                {variant !== "classic" ? (
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={drawing}
+                    onClick={() => setShuffleNonce((nonce) => nonce + 1)}
+                  >
+                    <Shuffle size={18} aria-hidden="true" />
+                    Shuffle
+                  </button>
+                ) : null}
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={!outputSvg || !!error || drawing}
+                  onClick={() => downloadSvg(outputSvg)}
+                >
                   <Download size={18} aria-hidden="true" />
                   Export SVG
                 </button>
-                <button className="primary-button" type="button" disabled={!svg || !!error} onClick={() => downloadPng(svg, size)}>
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={!outputSvg || !!error || drawing}
+                  onClick={() => downloadPng(outputSvg, size)}
+                >
                   <ImagePlus size={18} aria-hidden="true" />
                   Export PNG
                 </button>
               </div>
             </div>
 
-            <div className={backgroundMode === "none" ? "preview transparent" : "preview"}>
+            <div
+              aria-busy={drawing}
+              className={`${backgroundMode === "none" && variant === "classic" ? "preview transparent" : "preview"}${drawing ? " busy" : ""}`}
+            >
               {error ? (
                 <div className="error-state" role="alert">
                   {error}
                 </div>
-              ) : (
-                <div className="svg-frame" dangerouslySetInnerHTML={{ __html: svg }} />
-              )}
+              ) : outputSvg ? (
+                <>
+                  {drawing ? (
+                    <p className="drawing-status" role="status">
+                      Drawing…
+                    </p>
+                  ) : null}
+                  <div className="svg-frame" dangerouslySetInnerHTML={{ __html: outputSvg }} />
+                </>
+              ) : drawing ? (
+                <div className="error-state" role="status">
+                  Drawing…
+                </div>
+              ) : null}
             </div>
 
             <details className="code-drawer">
@@ -516,7 +719,7 @@ export function App() {
                 <FileCode2 size={16} aria-hidden="true" />
                 SVG source
               </summary>
-              <pre>{svg}</pre>
+              <pre>{outputSvg}</pre>
             </details>
           </section>
         </div>

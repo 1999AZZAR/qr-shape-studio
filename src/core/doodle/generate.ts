@@ -1,0 +1,247 @@
+import { QUIET, fits, search, toSVG, versionFor, writable } from "./engine/index.js";
+import type { Art, Look, SearchJob } from "./engine/index.js";
+import { isReadable } from "./scanCheck";
+
+export const ART_INKS = [
+  { name: "Black", value: "#000000" },
+  { name: "Blue", value: "#1c3aa9" },
+  { name: "Red", value: "#a81c14" },
+  { name: "Green", value: "#0d5a36" },
+  { name: "Purple", value: "#5a2391" },
+] as const;
+
+const BUDGET: Record<Look, { first: number; rush: number }> = {
+  doodle: { first: 4500, rush: 4000 },
+  icons: { first: 2200, rush: 1500 },
+};
+
+const ROUNDS = 3;
+const WORKER_TIMEOUT_BUFFER_MS = 2500;
+
+export interface GeneratedArt {
+  art: Art;
+  text: string;
+  message: string;
+  look: Look;
+  modules: number;
+}
+
+export interface GenerateArtOptions {
+  text: string;
+  message?: string;
+  look: Look;
+  signal?: AbortSignal;
+}
+
+/** "example.com/x" is meant as a link, so give it a scheme phones will open. */
+export function normalizeQRText(raw: string): string {
+  const trimmed = raw.trim();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#].*)?$/i.test(trimmed) ? `https://${trimmed}` : trimmed;
+}
+
+export function hostOf(text: string): string {
+  try {
+    return new URL(text).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export function defaultMessage(text: string, look: Look): string {
+  if (look === "icons") {
+    return "Hi!";
+  }
+  const host = hostOf(text);
+  return host && writable(host) === host && host.length <= 30 ? `hi! visit ${host}` : "hi! scan me";
+}
+
+export function canDraw(text: string, look: Look): boolean {
+  return look === "icons" ? versionFor(text) !== null : fits(text, 5);
+}
+
+export function modulesOf(art: Art): number {
+  return art.size + (art.style === "icons" ? art.quiet : QUIET) * 2;
+}
+
+export function renderArtSvg(art: Art, ink: string, size: number): string {
+  return toSVG(art, ink).replace("<svg ", `<svg width="${size}" height="${size}" `);
+}
+
+let workers: Worker[] | null = null;
+let jobCounter = 1;
+
+function getWorkers(): Worker[] {
+  if (workers) {
+    return workers;
+  }
+  if (typeof Worker === "undefined" || typeof navigator === "undefined") {
+    workers = [];
+    return workers;
+  }
+  try {
+    const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+    workers = Array.from(
+      { length: count },
+      () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
+    );
+  } catch {
+    workers = [];
+  }
+  return workers;
+}
+
+async function searchInline(job: SearchJob, signal?: AbortSignal): Promise<Art[]> {
+  if (signal?.aborted) {
+    return [];
+  }
+  return search(
+    job,
+    () => !signal?.aborted,
+    () => Boolean(signal?.aborted),
+  );
+}
+
+function searchPages(job: SearchJob, signal?: AbortSignal): Promise<Art[]> {
+  if (signal?.aborted) {
+    return Promise.resolve([]);
+  }
+  const pool = getWorkers();
+  if (!pool.length) {
+    return searchInline(job, signal);
+  }
+  const id = jobCounter++;
+  return new Promise<Art[]>((resolve) => {
+    const pages: Art[] = [];
+    let remaining = pool.length;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup: Array<() => void> = [];
+
+    const finish = () => {
+      if (done) {
+        return;
+      }
+      done = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      signal?.removeEventListener("abort", onAbort);
+      cleanup.forEach((remove) => remove());
+      resolve(pages);
+    };
+
+    function onAbort() {
+      const cancelId = jobCounter++;
+      for (const worker of workers ?? []) {
+        worker.postMessage({ id: cancelId, cancel: true });
+      }
+      pages.length = 0;
+      finish();
+    }
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    for (const worker of pool) {
+      let settled = false;
+      const settle = (found: Art[]) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        pages.push(...found);
+        remaining -= 1;
+        if (remaining === 0) {
+          finish();
+        }
+      };
+      const onMessage = (event: MessageEvent<{ id: number; pages?: Art[] }>) => {
+        if (event.data?.id === id) {
+          settle(event.data.pages ?? []);
+        }
+      };
+      const onError = () => {
+        if (workers) {
+          workers = workers.filter((candidate) => candidate !== worker);
+        }
+        worker.terminate();
+        settle([]);
+      };
+      worker.addEventListener("message", onMessage);
+      worker.addEventListener("error", onError, { once: true });
+      cleanup.push(() => {
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
+      });
+      worker.postMessage({ id, job });
+    }
+
+    timer = setTimeout(finish, job.ms + WORKER_TIMEOUT_BUFFER_MS);
+  });
+}
+
+function abortError(): DOMException {
+  return new DOMException("Aborted", "AbortError");
+}
+
+export async function generateArt({
+  text: rawText,
+  message: rawMessage = "",
+  look,
+  signal,
+}: GenerateArtOptions): Promise<GeneratedArt> {
+  const text = normalizeQRText(rawText);
+  if (!text) {
+    throw new Error("Paste content and I'll draw it.");
+  }
+  if (!canDraw(text, look)) {
+    throw new Error(
+      look === "doodle" && versionFor(text) !== null
+        ? "That link is too long to doodle. Try the icons style, or a shorter link."
+        : "That link is too long to doodle. Try a shorter one.",
+    );
+  }
+
+  const message = writable(rawMessage.trim()) || defaultMessage(text, look);
+
+  for (let round = 0; round < ROUNDS; round += 1) {
+    if (signal?.aborted) {
+      throw abortError();
+    }
+    const budget = BUDGET[look];
+    const job: SearchJob = {
+      text,
+      message,
+      look,
+      ms: round === 0 ? budget.first : budget.rush,
+      rush: budget.rush,
+    };
+    const pages = await searchPages(job, signal);
+    if (signal?.aborted) {
+      throw abortError();
+    }
+    pages.sort((a, b) => a.score - b.score);
+    for (const art of pages) {
+      if (signal?.aborted) {
+        throw abortError();
+      }
+      const modules = modulesOf(art);
+      let scansInEveryInk = true;
+      for (const ink of ART_INKS) {
+        if (signal?.aborted) {
+          throw abortError();
+        }
+        const svg = renderArtSvg(art, ink.value, modules * 10);
+        const ok = await isReadable(svg, modules, text, () => Boolean(signal?.aborted));
+        if (!ok) {
+          scansInEveryInk = false;
+          break;
+        }
+      }
+      if (scansInEveryInk) {
+        return { art, text, message, look, modules };
+      }
+    }
+  }
+
+  throw new Error("Couldn't get that one to scan. Shuffle to try again, or use a shorter message.");
+}
