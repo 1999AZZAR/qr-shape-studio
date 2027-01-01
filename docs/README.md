@@ -27,5 +27,5 @@ Design, research and audit records for QR Shape Studio.
 - **Rendering** — Classic/Fluid encode via a bounded matrix cache (`src/core/qr/encoder.ts`); Doodle/Icons search in Web Workers; Pixel Art solves modules with the QArt solver; Photo Halftone builds a 3×3 subcell grid; Poster wraps any generated SVG with fitted text.
 - **Verification** — `src/core/scan/check.ts` rasters SVG outputs and decodes them with jsQR at multiple scales; `src/core/qr/scannability.test.ts` provides deterministic Node regression coverage with resvg.
 - **State/safety** — the active output carries an immutable source snapshot; export handlers verify freshness synchronously before downloading.
-- **Offline** — `src/sw/plugin.ts` emits a content-hashed app-shell precache into `dist/service-worker.js`; `src/main.tsx` registers it in production only.
+- **Offline** — `src/sw/plugin.ts` emits a content-hashed app-shell precache into `dist/qr-worker.js`; `src/main.tsx` registers it in production only.
 - **Help/accessibility** — `src/components/HelpTip.tsx` uses native popovers; `src/help/content.ts` holds copy; `e2e/a11y.mjs` drives Chromium checks.

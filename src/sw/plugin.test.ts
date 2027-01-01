@@ -13,7 +13,7 @@ const SHELL_FILES = [
   "manifest.json",
   "icon-maskable-192-v2.png",
 ];
-const SKIPPED_FILES = ["404.html", "service-worker.js", "og-image.png", "fonts/OFL.txt"];
+const SKIPPED_FILES = ["404.html", "qr-worker.js", "og-image.png", "fonts/OFL.txt"];
 const TEMPLATE = 'const CACHE_NAME = "__CACHE_NAME__";\nconst PRECACHE = __PRECACHE__;';
 
 describe("service worker precache manifest", () => {

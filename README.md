@@ -57,7 +57,7 @@ The development server listens on http://127.0.0.1:5173/.
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the Vite development server |
-| `npm run build` | Type-check and build the production bundle (`dist/`, including generated `service-worker.js`) |
+| `npm run build` | Type-check and build the production bundle (`dist/`, including generated `qr-worker.js`) |
 | `npm run preview` | Preview the production build locally |
 | `npm test` | Run unit, renderer, export, PWA plugin and scannability tests |
 
@@ -95,7 +95,7 @@ docker build -t qr-shape-studio .
 docker run -d --name qr-shape-studio -p 127.0.0.1:5054:80 qr-shape-studio
 ```
 
-- `nginx.conf` serves the hashed assets immutably, returns real 404s for unknown paths (with a custom `404.html`), redirects `/index.html` to `/`, and serves `service-worker.js` with `no-cache`.
+- `nginx.conf` serves the hashed assets immutably, returns real 404s for unknown paths (with a custom `404.html`), redirects `/index.html` to `/`, and serves `qr-worker.js` with `no-cache`.
 - `index.html` carries SEO metadata, Open Graph/Twitter tags, JSON-LD (`WebSite` + `WebApplication`) and a crawlable static "about" section below the app.
 - The hosting environment (shared Caddy + Cloudflare) adds HTTPS, compression and cache in front of the container. After deploying new static images, purge the old URLs in Cloudflare if needed.
 
@@ -103,9 +103,9 @@ docker run -d --name qr-shape-studio -p 127.0.0.1:5054:80 qr-shape-studio
 
 The production build registers a service worker that precaches the app shell (page, scripts including the doodle worker, styles, font, manifest and icons), so it reloads offline after one successful visit. It never stores uploads, QR contents, `blob:` or `data:` URLs, or cross-origin requests. The development server does not register it.
 
-- **Cache version:** the build writes `dist/service-worker.js` from `src/sw/sw.js`, naming the cache `qr-studio-<hash>` from the contents of every precached file and the worker template. Any change to them yields a new version; there is no number to bump.
-- **Updates:** deploy a new build. Browsers re-check `service-worker.js` on navigation (nginx serves it with `no-cache`), and the new version takes over once all tabs of the app are closed. To force it during development, use DevTools → Application → Service Workers → "Update" and "skipWaiting".
-- **Removing the worker:** replace the deployed `service-worker.js` with one that unregisters itself, and keep serving it until clients have picked it up:
+- **Cache version:** the build writes `dist/qr-worker.js` from `src/sw/sw.js`, naming the cache `qr-studio-<hash>` from the contents of every precached file and the worker template. Any change to them yields a new version; there is no number to bump.
+- **Updates:** deploy a new build. Browsers re-check `qr-worker.js` on navigation (nginx serves it with `no-cache`), and the new version takes over once all tabs of the app are closed. To force it during development, use DevTools → Application → Service Workers → "Update" and "skipWaiting".
+- **Removing the worker:** replace the deployed `qr-worker.js` with one that unregisters itself, and keep serving it until clients have picked it up:
 
   ```js
   self.addEventListener("install", () => self.skipWaiting());

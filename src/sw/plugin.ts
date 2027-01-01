@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
 const TEMPLATE_PATH = fileURLToPath(new URL("./sw.js", import.meta.url));
 
 // Not part of the offline app shell: the error page, social image, licence text and the worker itself.
-const EXCLUDED = new Set(["404.html", "service-worker.js", "og-image.png", "fonts/OFL.txt"]);
+const EXCLUDED = new Set(["404.html", "qr-worker.js", "og-image.png", "fonts/OFL.txt"]);
 
 export async function buildServiceWorker(distDir: string, template: string): Promise<string> {
   const entries = await readdir(distDir, { recursive: true, withFileTypes: true });
@@ -51,7 +51,7 @@ export function serviceWorker(): Plugin {
         return;
       }
       const template = await readFile(TEMPLATE_PATH, "utf8");
-      await writeFile(join(outDir, "service-worker.js"), await buildServiceWorker(outDir, template));
+      await writeFile(join(outDir, "qr-worker.js"), await buildServiceWorker(outDir, template));
     },
   };
 }
