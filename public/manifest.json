@@ -1,17 +1,35 @@
 {
+  "id": "/",
   "name": "QR Shape Studio",
   "short_name": "QR Studio",
-  "description": "A powerful local web application for generating customizable QR codes with custom shapes, colors, and logos.",
+  "description": "Make custom and artistic QR codes with a scan check before export.",
+  "lang": "en",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#111827",
+  "background_color": "#e8e0d0",
+  "theme_color": "#e8e0d0",
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }

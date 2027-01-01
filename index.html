@@ -3,16 +3,99 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>QR Shape Studio</title>
+    <title>QR Shape Studio: Custom QR Code Generator with Shapes and Art</title>
+    <meta name="description" content="Make QR codes with custom shapes, colours, logos, photos and hand-drawn art. Each design is scan-checked in your browser. Export SVG or PNG." />
+    <link rel="canonical" href="https://qr.glassgallery.my.id/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="QR Shape Studio" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://qr.glassgallery.my.id/" />
+    <meta property="og:title" content="QR Shape Studio: custom and artistic QR codes" />
+    <meta property="og:description" content="Shapes, gradients, logos, photo halftone, pixel art and doodle styles, with a scan check before export." />
+    <meta property="og:image" content="https://qr.glassgallery.my.id/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="QR Shape Studio: four QR codes in the Classic, Fluid, Pixel Art and Halftone styles." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image:alt" content="QR Shape Studio: four QR codes in the Classic, Fluid, Pixel Art and Halftone styles." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#111827" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#e8e0d0" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://qr.glassgallery.my.id/#website",
+            "url": "https://qr.glassgallery.my.id/",
+            "name": "QR Shape Studio",
+            "alternateName": "QR Studio",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://qr.glassgallery.my.id/#app",
+            "url": "https://qr.glassgallery.my.id/",
+            "name": "QR Shape Studio",
+            "description": "Make QR codes with custom shapes, colours, logos, photos and hand-drawn art, with a scan check before export.",
+            "applicationCategory": "DesignApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript",
+            "isAccessibleForFree": true,
+            "image": "https://qr.glassgallery.my.id/og-image.png",
+            "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+            "isPartOf": { "@id": "https://qr.glassgallery.my.id/#website" }
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
   </head>
   <body>
     <div id="root"></div>
+    <section class="about" aria-labelledby="about-heading">
+      <div class="workspace">
+        <h2 id="about-heading">Custom QR codes that you can check before you print</h2>
+        <p>QR Shape Studio turns a link or text into a styled QR code. The code is generated in your browser,
+          read back with a test decoder, and then offered as SVG or PNG. Free to use, no sign-up.</p>
+
+        <h3>Six styles</h3>
+        <ul>
+          <li><strong>Classic:</strong> square, rounded, circle, diamond or custom dots, eye shapes, gradients and a centre logo.</li>
+          <li><strong>Fluid:</strong> connected modules with unified corner eyes.</li>
+          <li><strong>Pixel Art:</strong> your image solved into the code modules.</li>
+          <li><strong>Photo Halftone:</strong> your photo as texture behind the data.</li>
+          <li><strong>Doodle:</strong> a hand-drawn marker page.</li>
+          <li><strong>Icons:</strong> a grid of flat-colour icons.</li>
+        </ul>
+
+        <h3>How to make one</h3>
+        <ol>
+          <li>Pick a style.</li>
+          <li>Enter the link or text.</li>
+          <li>Adjust shapes and colours until the scan check passes.</li>
+          <li>Export SVG for print or PNG for screens, then test with a real phone.</li>
+        </ol>
+
+        <h3>Scanning tips</h3>
+        <p>Use a dark code on a light, plain background. Keep an empty margin of at least 4 modules.
+          With a logo, use error correction H. The scan check is not a guarantee.</p>
+
+        <footer>
+          <p>Doodle and Icons styles are adapted from <a href="https://qr.arman.wtf/">Doodle QR</a>
+            by <a href="https://x.com/codingwitharman">@codingwitharman</a>.</p>
+          <p><a href="https://github.com/1999AZZAR/qr-shape-studio">Source code (MIT)</a> ·
+            <a href="https://glassgallery.my.id/">More from GlassGallery</a></p>
+          <p>Visits are counted with Cloudflare Web Analytics.</p>
+          <p>QR Code is a registered trademark of DENSO WAVE INCORPORATED.</p>
+        </footer>
+      </div>
+    </section>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
