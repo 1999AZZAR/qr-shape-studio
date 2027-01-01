@@ -31,9 +31,11 @@ const blend = (ink, share) =>
     })
     .join('')}`;
 
-function toSVG(art, ink = '#000000') {
+function toSVG(art, ink = '#000000', fillOverride = '') {
   const side = art.size + art.quiet * 2;
-  const fill = FILLS[ink] ?? (/^#[0-9a-f]{6}$/i.test(ink) ? blend(ink, 0.8) : FILLS['#000000']);
+  const fill = /^#[0-9a-f]{6}$/i.test(fillOverride)
+    ? fillOverride
+    : FILLS[ink] ?? (/^#[0-9a-f]{6}$/i.test(ink) ? blend(ink, 0.8) : FILLS['#000000']);
   const pens = new Map();
   const colour = new Map();
   for (const s of art.strokes) {

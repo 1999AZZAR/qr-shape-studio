@@ -35,6 +35,25 @@ describe("doodle variants", () => {
     expect(modulesOf(icons)).toBe(65);
   });
 
+  it("overrides the icons flat fill colour", () => {
+    const art = {
+      style: "icons",
+      quiet: 4,
+      size: 21,
+      strokes: [],
+      bites: [],
+      bumps: [],
+      loose: [],
+      links: [],
+      doodles: [],
+      matrix: [],
+      score: 0,
+    } as unknown as Art;
+    const svg = renderArtSvg(art, "#111827", 512, "#a9d3ff");
+    expect(svg).toContain('fill="#a9d3ff"');
+    expect(svg).not.toContain('fill="#ffd65c"');
+  });
+
   it("renders a sized SVG in the requested ink", () => {
     const art = {
       size: 21,

@@ -52,8 +52,8 @@ export function search(
   seed?: () => number,
 ): Promise<Art[]>;
 
-/** `ink` is a 6-digit hex colour for icon pages. */
-export function toSVG(art: Art, ink?: string): string;
+/** `ink` is a 6-digit hex colour for icon pages; `fill` overrides the icons' flat fill colour. */
+export function toSVG(art: Art, ink?: string, fill?: string): string;
 
 /** Blank margin around a doodle page, in modules. */
 export const QUIET: number;

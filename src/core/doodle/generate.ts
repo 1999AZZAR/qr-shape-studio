@@ -63,8 +63,8 @@ export function modulesOf(art: Art): number {
   return art.size + (art.style === "icons" ? art.quiet : QUIET) * 2;
 }
 
-export function renderArtSvg(art: Art, ink: string, size: number): string {
-  return toSVG(art, ink).replace("<svg ", `<svg width="${size}" height="${size}" `);
+export function renderArtSvg(art: Art, ink: string, size: number, fill?: string): string {
+  return toSVG(art, ink, fill).replace("<svg ", `<svg width="${size}" height="${size}" `);
 }
 
 let workers: Worker[] | null = null;

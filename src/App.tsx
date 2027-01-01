@@ -224,6 +224,7 @@ export function App() {
   const [logoShowPlate, setLogoShowPlate] = useState(true);
   const [message, setMessage] = useState("");
   const [ink, setInk] = useState<string>(ART_INKS[0].value);
+  const [iconFill, setIconFill] = useState("#ffd65c");
   const [shuffleNonce, setShuffleNonce] = useState(0);
   const [imageSrc, setImageSrc] = useState("");
   const [imageName, setImageName] = useState("");
@@ -611,8 +612,11 @@ export function App() {
   }, [variant, debouncedData, debouncedMessage, shuffleNonce]);
 
   const artSvg = useMemo(
-    () => (artResult ? renderArtSvg(artResult.art, ink, size) : ""),
-    [artResult, ink, size],
+    () =>
+      artResult
+        ? renderArtSvg(artResult.art, ink, size, artResult.look === "icons" ? iconFill : undefined)
+        : "",
+    [artResult, iconFill, ink, size],
   );
   const pixelSvg = useMemo(
     () => (pixelArt ? renderQArtSvg(pixelArt.matrix, foreground, imageBackground, size) : ""),
@@ -757,6 +761,9 @@ export function App() {
     if (variant === "classic" && logoSrc && errorCorrection !== "H") {
       list.push("Logo with error correction below H may fail on some phones.");
     }
+    if (variant === "icons" && contrastRatio(ink, iconFill) < 3) {
+      list.push("Icon fill is too close to the ink colour; choose a lighter fill.");
+    }
     if (posterEnabled && contrastRatio(posterAccent, posterBackground) < 4.5) {
       list.push("Poster text has low contrast against the poster background.");
     }
@@ -769,6 +776,7 @@ export function App() {
     foreground,
     gradient,
     gradientEnd,
+    iconFill,
     imageBackground,
     ink,
     logoSrc,
@@ -1302,6 +1310,10 @@ export function App() {
                   <ColorField id="custom-ink" label="Custom ink" value={ink} onChange={setInk} />
                 </fieldset>
 
+                {variant === "icons" ? (
+                  <ColorField id="icon-fill" label="Icon fill" value={iconFill} onChange={setIconFill} />
+                ) : null}
+
                 <div className="field-group">
                   <label htmlFor="size">Size</label>
                   <input
@@ -1318,8 +1330,8 @@ export function App() {
                 <p className="field-note">
                   {variant === "doodle"
                     ? "Hand-drawn marker page with doodles and handwriting."
-                    : "Tidy grid of bold icons with flat colour."}{" "}
-                  Preset inks are verified in all five colours; a custom ink is rechecked by the scan gate.
+                    : "Tidy grid of bold icons with a tweakable ink and flat fill colour."}{" "}
+                  Preset inks are verified in all five colours; custom ink and fill are rechecked by the scan gate.
                 </p>
               </>
             ) : null}

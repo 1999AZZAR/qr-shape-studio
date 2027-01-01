@@ -10,4 +10,5 @@ export { writable } from './words.js';
 export { fits, solve } from './qr.js';
 export { versionFor } from './icon-page.js';
 
-export const toSVG = (art, ink) => (art.style === 'icons' ? iconSVG : doodleSVG)(art, ink);
+export const toSVG = (art, ink, fill) =>
+  art.style === 'icons' ? iconSVG(art, ink, fill) : doodleSVG(art, ink);

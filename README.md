@@ -8,7 +8,7 @@ A local web application for generating customizable QR codes. Built with React, 
 - Poster frame wrapper available after any QR is generated: wrap the current QR in Stack, Wide or Circle poster layouts with headline, subtitle, CTA, background and accent colours.
 - Custom colour pickers everywhere, plus solid, linear and radial foreground gradients for Classic and Fluid QR codes.
 - Classic logo insertion with configurable sizing, clear space and plate handling.
-- Doodle and Icons pages are searched in Web Workers and verified with jsQR in every preset ink before they are offered.
+- Doodle and Icons pages are searched in Web Workers and verified with jsQR in every preset ink before they are offered; Icons also exposes a custom flat-fill colour picker.
 - Scan gate with jsQR verifies every rendered output on white (including transparent backgrounds), with contrast, quiet-zone and logo error-correction warnings.
 - Export to SVG and PNG formats, including non-square poster layouts.
 - Adjustable error correction levels (L, M, Q, H) for Classic and Fluid.
