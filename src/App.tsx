@@ -1,5 +1,12 @@
 import { Download, FileCode2, ImagePlus, Shuffle, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ColorField } from "./components/ColorField";
+import { FieldHead, GroupHead } from "./components/FieldHead";
+import { HelpTip } from "./components/HelpTip";
+import { NumberField } from "./components/NumberField";
+import { SizeField } from "./components/SizeField";
+import { SliderField } from "./components/SliderField";
+import { TextualField } from "./components/TextualField";
 import {
   type DotShape,
   type ErrorCorrection,
@@ -7,6 +14,7 @@ import {
   type QRGradient,
   generateQRCode,
 } from "./core/qr";
+import { customPathError, viewBoxError } from "./core/qr/validator";
 import { generateFluidQRCode, type FluidEyeStyle } from "./core/qr/fluid";
 import { wrapPoster, type PosterTemplate } from "./core/poster";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
@@ -23,6 +31,8 @@ import {
   type GeneratedArt,
 } from "./core/doodle/generate";
 import { contrastRatio, contrastWarning } from "./core/scan/contrast";
+import { useAnnouncement } from "./hooks/useAnnouncement";
+import { useNumberInput } from "./hooks/useNumberInput";
 import { useScanGate } from "./hooks/useScanGate";
 
 type Variant = "classic" | "fluid" | "pixel" | "halftone" | "doodle" | "icons";
@@ -151,95 +161,6 @@ function downloadPng(svg: string, fallbackSize: number, filename: string): Promi
   });
 }
 
-function normalizeHexColor(value: string): string | null {
-  const trimmed = value.trim();
-  const match = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(trimmed);
-  if (!match) {
-    return null;
-  }
-  const raw = match[1];
-  const hex = raw.length === 3 ? [...raw].map((char) => char + char).join("") : raw;
-  return `#${hex.toLowerCase()}`;
-}
-
-function ColorField({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
-  return (
-    <div className="field-group color-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
-      <input
-        aria-label={`${label} hex colour`}
-        className="hex-input"
-        type="text"
-        maxLength={7}
-        spellCheck={false}
-        value={draft}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          const normalized = normalizeHexColor(next);
-          if (normalized) {
-            onChange(normalized);
-          }
-        }}
-        onBlur={() => setDraft(value)}
-      />
-    </div>
-  );
-}
-
-function SizeField({
-  id,
-  label,
-  value,
-  error,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  error: string | null;
-  onChange: (value: string) => void;
-}) {
-  const errorId = `${id}-error`;
-  return (
-    <div className="field-group">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="number"
-        min="128"
-        max="4096"
-        step="128"
-        value={value}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {error ? (
-        <p className="inline-error" id={errorId} role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function friendlyError(message: string): string {
   if (/data must be a non-empty string/i.test(message)) {
     return "Enter a link or some text to generate a QR code.";
@@ -256,6 +177,9 @@ function friendlyError(message: string): string {
   if (/dot\.custom\.viewBox/i.test(message)) {
     return "ViewBox needs four numbers, for example 0 0 1 1.";
   }
+  if (/export\.margin must be an integer/i.test(message)) {
+    return "Margin must be a whole number from 0 to 16.";
+  }
   if (/dot\.gradient/i.test(message)) {
     return "Check the gradient colours and angle.";
   }
@@ -271,42 +195,6 @@ function friendlyError(message: string): string {
   return message;
 }
 
-function SliderField({
-  id,
-  label,
-  value,
-  min,
-  max,
-  suffix = "",
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  suffix?: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <div className="field-group">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(event) => onChange(event.target.valueAsNumber)}
-      />
-      <code>
-        {value}
-        {suffix}
-      </code>
-    </div>
-  );
-}
-
 export function App() {
   const [data, setData] = useState("https://glassgallery.my.id");
   const [variant, setVariant] = useState<Variant>("classic");
@@ -318,12 +206,17 @@ export function App() {
   const [backgroundMode, setBackgroundMode] = useState<QRBackground["type"]>("colored");
   const [backgroundColor, setBackgroundColor] = useState("#F8FAFC");
   const [size, setSize] = useState(1024);
-  const [margin, setMargin] = useState(4);
+  const marginField = useNumberInput(4, 0, 16, "Margin must be a whole number from 0 to 16.");
+  const margin = marginField.value;
+  const [customPathInput, setCustomPathInput] = useState(CUSTOM_PRESET.path);
   const [customPath, setCustomPath] = useState(CUSTOM_PRESET.path);
+  const [customViewBoxInput, setCustomViewBoxInput] = useState(CUSTOM_PRESET.viewBox);
   const [customViewBox, setCustomViewBox] = useState(CUSTOM_PRESET.viewBox);
   const [paintMode, setPaintMode] = useState<PaintMode>("solid");
   const [gradientEnd, setGradientEnd] = useState("#104f91");
-  const [gradientAngle, setGradientAngle] = useState(45);
+  const angleField = useNumberInput(45, 0, 360, "Angle must be a whole number from 0 to 360.");
+  const gradientAngle = angleField.value;
+  const [colorResetSignal, setColorResetSignal] = useState(0);
   const [fluidEyeStyle, setFluidEyeStyle] = useState<FluidEyeStyle>("rounded");
   const [fluidRadius, setFluidRadius] = useState(36);
   const [posterEnabled, setPosterEnabled] = useState(false);
@@ -371,6 +264,28 @@ export function App() {
     Partial<Record<"doodle" | "icons", { key: string; result: GeneratedArt }>>
   >({});
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const shuffleRef = useRef<HTMLButtonElement>(null);
+  const previewHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  // A focused control that unmounts would drop focus to <body>; these hand it to the nearest sensible control.
+  const handOffFocus = (node: HTMLElement | null, target: () => HTMLElement | null) => () => {
+    if (node && document.activeElement === node) {
+      target()?.focus();
+    }
+  };
+  const cancelButtonRef = useCallback(
+    (node: HTMLButtonElement | null) => handOffFocus(node, () => shuffleRef.current),
+    [],
+  );
+  const chooseImageRef = useCallback(
+    (node: HTMLButtonElement | null) => handOffFocus(node, () => imageInputRef.current),
+    [],
+  );
+  const resetButtonRef = useCallback(
+    (node: HTMLButtonElement | null) => handOffFocus(node, () => previewHeadingRef.current),
+    [],
+  );
 
   const [debouncedData, setDebouncedData] = useState(data);
   const [debouncedMessage, setDebouncedMessage] = useState(message);
@@ -385,6 +300,23 @@ export function App() {
   const imageBackground = backgroundColor;
   const normalizedData = normalizeQRText(debouncedData);
   const effectiveFinderColor = eyesMatchForeground ? foreground : finderColor;
+
+  const customPathProblem = customPathError(customPathInput);
+  const viewBoxProblem = viewBoxError(customViewBoxInput);
+  const pathFieldError = customPathProblem ? friendlyError(customPathProblem) : null;
+  const viewBoxFieldError = viewBoxProblem ? friendlyError(viewBoxProblem) : null;
+  const updateCustomPath = (raw: string) => {
+    setCustomPathInput(raw);
+    if (!customPathError(raw)) {
+      setCustomPath(raw);
+    }
+  };
+  const updateViewBox = (raw: string) => {
+    setCustomViewBoxInput(raw);
+    if (!viewBoxError(raw)) {
+      setCustomViewBox(raw);
+    }
+  };
 
   const updateSize = (raw: string) => {
     setSizeInput(raw);
@@ -968,28 +900,36 @@ export function App() {
     variant,
   ]);
 
-  const canExport = Boolean(output) && !error && !drawing && scanStatus === "pass" && !sizeError;
   const messageTrimmed = message.trim().replace(/ +/g, " ");
   const messageNote =
     messageTrimmed && writable(messageTrimmed) !== messageTrimmed ? "Skipped what the pen can’t write." : "";
   const messagePlaceholder = defaultMessage(normalizeQRText(data), variant === "icons" ? "icons" : "doodle");
-  const posterSubtitlePlaceholder = hostOf(normalizedData) || "Open the link";
   const missingImage = (variant === "pixel" || variant === "halftone") && !imageSrc && !error;
   const exportSlug = (hostOf(normalizedData) || "code").replace(/[^a-z0-9.-]/gi, "").toLowerCase() || "code";
   const exportName = `qr-${variant}${posterEnabled ? "-poster" : ""}-${exportSlug}`;
   const scanFailAdvice =
-    variant === "classic" || variant === "fluid"
-      ? "adjust colours, logo, margin or contrast."
+    variant === "classic"
+      ? "choose Square or Rounded dots and Square eyes, or adjust colours, logo, margin or contrast."
+      : variant === "fluid"
+      ? "adjust colours, margin or contrast."
       : variant === "pixel"
         ? "try higher contrast, another image or a darker foreground."
         : variant === "halftone"
           ? "try lower Photo strength, higher contrast or another image."
           : "try another ink, a lighter fill or press Shuffle.";
 
+  const resetsShapes =
+    variant === "classic" && scanStatus === "fail" && (shape !== "rounded" || finderShape !== "square");
+
   const resetColors = () => {
+    if (resetsShapes) {
+      setShape("rounded");
+      setFinderShape("square");
+    }
+    setColorResetSignal((signal) => signal + 1);
     setPaintMode("solid");
     setGradientEnd("#104f91");
-    setGradientAngle(45);
+    angleField.reset();
     setForeground("#111827");
     setFinderColor("#111827");
     setEyesMatchForeground(true);
@@ -1002,8 +942,45 @@ export function App() {
     setError(null);
   };
 
+  const fieldError = (() => {
+    const usesShapes = variant === "classic" || variant === "fluid";
+    const candidates: Array<[string, string | null]> = [
+      ["Size", sizeError],
+      ["Margin", usesShapes ? marginField.error : null],
+      ["Gradient angle", usesShapes && paintMode === "linear" ? angleField.error : null],
+      ["Custom SVG path", variant === "classic" && shape === "custom" ? pathFieldError : null],
+      ["ViewBox", variant === "classic" && shape === "custom" ? viewBoxFieldError : null],
+    ];
+    const found = candidates.find(([, message]) => message);
+    return found ? { label: found[0], message: found[1] as string } : null;
+  })();
+  const missingImageMessage = `Upload an image to build ${variant === "pixel" ? "Pixel Art" : "Photo Halftone"}`;
+
+  const exportBlockReason = fieldError
+    ? `Export is blocked: fix the ${fieldError.label} field.`
+    : error
+      ? `Export is blocked: ${error}`
+      : drawing
+        ? "Export unlocks when drawing finishes."
+        : !output
+          ? missingImage
+            ? `${missingImageMessage} before exporting.`
+            : "Export unlocks once there is a code."
+          : scanStatus === "fail"
+            ? "Export is blocked: the scan check failed."
+            : scanStatus !== "pass"
+              ? "Export unlocks when the scan check finishes."
+              : null;
+  const canExport = exportBlockReason === null;
+
+  const latestSvgRef = useRef("");
+  latestSvgRef.current = output?.svg ?? "";
+  useEffect(() => {
+    setExportNote(null);
+  }, [output?.svg]);
+
   const handleSvgExport = () => {
-    if (!output) {
+    if (!canExport || !output) {
       return;
     }
     downloadSvg(output.svg, `${exportName}.svg`);
@@ -1011,11 +988,14 @@ export function App() {
   };
 
   const handlePngExport = async () => {
-    if (!output) {
+    if (!canExport || !output) {
       return;
     }
-    const ok = await downloadPng(output.svg, size, `${exportName}.png`);
-    setExportNote(ok ? "PNG downloaded." : "PNG export failed. Try a smaller size.");
+    const exported = output.svg;
+    const ok = await downloadPng(exported, size, `${exportName}.png`);
+    if (latestSvgRef.current === exported) {
+      setExportNote(ok ? "PNG downloaded." : "PNG export failed. Try a smaller size.");
+    }
   };
 
   const drawingLabel =
@@ -1024,37 +1004,44 @@ export function App() {
         ? `Drawing… attempt ${artAttempt} of ${ART_ROUNDS}`
         : "Drawing…"
       : "Drawing…";
-  const liveMessage = drawing
-    ? variant === "doodle" || variant === "icons"
-      ? artAttempt
-        ? `Drawing ${variant}, attempt ${artAttempt} of ${ART_ROUNDS}`
-        : `Drawing ${variant}`
-      : `Drawing ${variant}`
-    : error
-      ? error
-      : exportNote
-        ? exportNote
-        : scanStatus === "checking"
-          ? "Checking scan"
-          : scanStatus === "pass"
-            ? "Scan passed"
-            : missingImage
-              ? `Upload an image to build ${variant === "pixel" ? "Pixel Art" : "Photo Halftone"}`
-              : "";
+  const scanMessage = (() => {
+    const notes = warnings.map((warning) => ` Warning: ${warning}`).join("");
+    if (scanStatus === "pass") {
+      return `Scan passed.${notes}`;
+    }
+    if (scanStatus === "fail") {
+      return `Scan check failed: ${scanFailAdvice}${notes}`;
+    }
+    // "Checking" is transient and stays silent.
+    return scanStatus === "checking" ? null : "";
+  })();
+  const uploadError = variant === "classic" ? logoError : variant === "pixel" || variant === "halftone" ? imageError : null;
+  const statusMessage = fieldError
+    ? `${fieldError.label}: ${fieldError.message}`
+    : drawing
+      ? `Drawing ${variant}${artAttempt ? `, attempt ${artAttempt} of ${ART_ROUNDS}` : ""}`
+      : error ?? (missingImage ? missingImageMessage : scanMessage);
+  // A lingering upload error must not silence later status changes.
+  const liveMessage = useAnnouncement(
+    uploadError ? [uploadError, statusMessage].filter(Boolean).join(". ") : statusMessage,
+  );
 
   return (
-    <main className="app-shell">
-      <section className="workspace" aria-labelledby="page-title">
-        <header className="topbar">
-          <div>
-            <p className="eyebrow">Workspace / QR Generator</p>
-            <h1 id="page-title">QR Shape Studio</h1>
-          </div>
-        </header>
+    <div className="app-shell">
+      <a className="skip-link" href="#qr-data">
+        Skip to content field
+      </a>
+      <header className="topbar workspace">
+        <div>
+          <p className="eyebrow">Workspace / QR Generator</p>
+          <h1>QR Shape Studio</h1>
+        </div>
+      </header>
 
+      <main className="workspace">
         <section className="variant-bar" aria-label="QR variant">
           <fieldset className="field-group">
-            <legend>Variant</legend>
+            <GroupHead title="Variant" help="variant" />
             <div className="variant-grid">
               {VARIANTS.map((option) => (
                 <button
@@ -1079,32 +1066,31 @@ export function App() {
           </fieldset>
         </section>
 
-        <p className="sr-only" role="status" aria-live="polite">
-          {liveMessage}
-        </p>
-
         <div className="layout">
-          <section className="panel preview-panel" aria-label="QR code preview">
+          <section className="panel preview-panel" aria-labelledby="preview-heading">
             <div className="section-index">
-              <span>02</span>
-              <p>Output specimen</p>
+              <span aria-hidden="true">01</span>
+              <h2 id="preview-heading" ref={previewHeadingRef} tabIndex={-1}>
+                Preview
+              </h2>
             </div>
 
             <div className="preview-toolbar">
               <div>
-                <p className="eyebrow">Live Preview</p>
-                <h2>
+                <p className="eyebrow">Live output</p>
+                <p className="module-count">
                   {drawing
                     ? drawingLabel
                     : output && output.displayModules
                       ? `${output.displayModules} x ${output.displayModules} modules`
                       : "Waiting for input"}
-                </h2>
+                </p>
               </div>
               <div className="toolbar-actions">
                 {variant === "doodle" || variant === "icons" ? (
                   <>
                     <button
+                      ref={shuffleRef}
                       className="primary-button"
                       type="button"
                       aria-disabled={drawing}
@@ -1117,8 +1103,10 @@ export function App() {
                       <Shuffle size={18} aria-hidden="true" />
                       Shuffle
                     </button>
+                    <HelpTip topic="shuffle" />
                     {artGenerating ? (
                       <button
+                        ref={cancelButtonRef}
                         className="primary-button"
                         type="button"
                         onClick={() => artControllerRef.current?.abort()}
@@ -1132,9 +1120,8 @@ export function App() {
                 <button
                   className="primary-button"
                   type="button"
-                  disabled={!canExport}
-                  aria-describedby="scan-status"
-                  title={!canExport ? "Unavailable until the scan check passes" : undefined}
+                  aria-disabled={!canExport}
+                  aria-describedby={canExport ? undefined : "export-reason"}
                   onClick={handleSvgExport}
                 >
                   <Download size={18} aria-hidden="true" />
@@ -1143,9 +1130,8 @@ export function App() {
                 <button
                   className="primary-button"
                   type="button"
-                  disabled={!canExport}
-                  aria-describedby="scan-status"
-                  title={!canExport ? "Unavailable until the scan check passes" : undefined}
+                  aria-disabled={!canExport}
+                  aria-describedby={canExport ? undefined : "export-reason"}
                   onClick={() => {
                     void handlePngExport();
                   }}
@@ -1153,8 +1139,12 @@ export function App() {
                   <ImagePlus size={18} aria-hidden="true" />
                   Export PNG
                 </button>
+                <HelpTip topic="export" />
               </div>
             </div>
+            <p className="field-note export-reason" id="export-reason">
+              {exportBlockReason}
+            </p>
 
             <div
               aria-busy={drawing}
@@ -1169,12 +1159,13 @@ export function App() {
                       role="img"
                       aria-label={`QR code for ${output.text}`}
                       style={{ aspectRatio: `${output.width} / ${output.height}` }}
-                      dangerouslySetInnerHTML={{ __html: output.svg }}
+                      // The wrapper carries the accessible name; the drawing inside would only repeat it.
+                      dangerouslySetInnerHTML={{ __html: output.svg.replace("<svg", '<svg aria-hidden="true"') }}
                     />
                   </div>
                 </>
               ) : error ? (
-                <div className="error-state" role="alert">
+                <div className="error-state">
                   {error}
                 </div>
               ) : drawing ? (
@@ -1183,6 +1174,7 @@ export function App() {
                 <div className="empty-state">
                   <p>Upload an image to build {variant === "pixel" ? "Pixel Art" : "Photo Halftone"}.</p>
                   <button
+                    ref={chooseImageRef}
                     className="primary-button"
                     type="button"
                     onClick={() => imageInputRef.current?.click()}
@@ -1194,26 +1186,33 @@ export function App() {
               ) : null}
             </div>
 
-            <div className="scan-report" id="scan-status">
-              {error && output ? (
-                <p className="scan-badge fail" role="alert">
-                  {error}
-                </p>
-              ) : !error && output ? (
-                scanStatus === "pass" ? (
-                  <p className="scan-badge pass">Scans ✓</p>
-                ) : scanStatus === "fail" ? (
-                  <p className="scan-badge fail">Scan check failed — {scanFailAdvice}</p>
-                ) : scanStatus === "checking" ? (
-                  <p className="scan-badge checking">Checking scan…</p>
-                ) : null
-              ) : null}
+            <div className="scan-report">
+              <FieldHead help="scan">
+                <span>Scan check</span>
+              </FieldHead>
+              <div id="scan-status">
+                {error && output ? (
+                  <p className="scan-badge fail">{error}</p>
+                ) : !error && output ? (
+                  scanStatus === "pass" ? (
+                    <p className="scan-badge pass">Scans ✓</p>
+                  ) : scanStatus === "fail" ? (
+                    <p className="scan-badge fail">Scan check failed — {scanFailAdvice}</p>
+                  ) : scanStatus === "checking" ? (
+                    <p className="scan-badge checking">Checking scan…</p>
+                  ) : null
+                ) : (
+                  <p className="scan-badge checking">Nothing to check yet.</p>
+                )}
+              </div>
               {!error && output && (scanStatus === "fail" || warnings.length > 0) ? (
-                <button className="secondary-button scan-reset" type="button" onClick={resetColors}>
-                  Reset colours
+                <button ref={resetButtonRef} className="secondary-button scan-reset" type="button" onClick={resetColors}>
+                  {resetsShapes ? "Reset colours and shapes" : "Reset colours"}
                 </button>
               ) : null}
-              {exportNote ? <p className="field-note">{exportNote}</p> : null}
+              <p className="field-note export-note" role="status">
+                {exportNote}
+              </p>
               {warnings.map((warning) => (
                 <p className="field-note warning" key={warning}>
                   ⚠️ {warning}
@@ -1224,22 +1223,22 @@ export function App() {
             {baseOutput ? (
               <fieldset className="field-group poster-box">
                 <legend>Poster frame</legend>
-                <label className="check-row">
-                  <input
-                    id="poster-enabled"
-                    type="checkbox"
-                    checked={posterEnabled}
-                    onChange={(event) => {
-                      setPosterEnabled(event.target.checked);
-                      setExportNote(null);
-                    }}
-                  />
-                  Wrap this QR in a poster
-                </label>
+                <div className="check-line">
+                  <label className="check-row">
+                    <input
+                      id="poster-enabled"
+                      type="checkbox"
+                      checked={posterEnabled}
+                      onChange={(event) => setPosterEnabled(event.target.checked)}
+                    />
+                    Wrap this QR in a poster
+                  </label>
+                  <HelpTip topic="poster" />
+                </div>
                 {posterEnabled ? (
                   <>
                     <fieldset className="field-group">
-                      <legend>Poster template</legend>
+                      <GroupHead title="Poster template" help="poster-template" />
                       <div className="segmented three">
                         {POSTER_TEMPLATES.map((option) => (
                           <button
@@ -1256,11 +1255,15 @@ export function App() {
                       </div>
                     </fieldset>
                     <div className="field-group">
-                      <label htmlFor="poster-title">
-                        Headline <span className="label-count">{posterTitle.length}/40</span>
-                      </label>
+                      <FieldHead help="poster-headline">
+                        <label htmlFor="poster-title">Headline</label>
+                        <span className="label-count" id="poster-title-count">
+                          {posterTitle.length}/40
+                        </span>
+                      </FieldHead>
                       <input
                         id="poster-title"
+                        aria-describedby="poster-title-count"
                         type="text"
                         maxLength={40}
                         value={posterTitle}
@@ -1268,44 +1271,57 @@ export function App() {
                       />
                     </div>
                     <div className="field-group">
-                      <label htmlFor="poster-subtitle">
-                        Subtitle <span className="label-count">{posterSubtitle.length}/80</span>
-                      </label>
+                      <FieldHead help="poster-subtitle">
+                        <label htmlFor="poster-subtitle">Subtitle</label>
+                        <span className="label-count" id="poster-subtitle-count">
+                          {posterSubtitle.length}/80
+                        </span>
+                      </FieldHead>
                       <input
                         id="poster-subtitle"
+                        aria-describedby="poster-subtitle-count"
                         type="text"
                         maxLength={80}
                         value={posterSubtitle}
-                        placeholder={posterSubtitlePlaceholder}
+                        placeholder="e.g. example.com"
                         onChange={(event) => setPosterSubtitle(event.target.value)}
                       />
                     </div>
                     <div className="field-group">
-                      <label htmlFor="poster-footer">
-                        Footer / call to action <span className="label-count">{posterFooter.length}/48</span>
-                      </label>
+                      <FieldHead help="poster-footer">
+                        <label htmlFor="poster-footer">Footer / call to action</label>
+                        <span className="label-count" id="poster-footer-count">
+                          {posterFooter.length}/48
+                        </span>
+                      </FieldHead>
                       <input
                         id="poster-footer"
+                        aria-describedby="poster-footer-count"
                         type="text"
                         maxLength={48}
                         value={posterFooter}
                         onChange={(event) => setPosterFooter(event.target.value)}
                       />
                     </div>
-                    <div className="field-row">
-                      <ColorField
-                        id="poster-background"
-                        label="Poster background"
-                        value={posterBackground}
-                        onChange={setPosterBackground}
-                      />
-                      <ColorField
-                        id="poster-accent"
-                        label="Text & accent"
-                        value={posterAccent}
-                        onChange={setPosterAccent}
-                      />
-                    </div>
+                    <fieldset className="field-group">
+                      <GroupHead title="Poster colours" help="poster-colors" />
+                      <div className="field-row">
+                        <ColorField
+                          id="poster-background"
+                          label="Poster background"
+                          value={posterBackground}
+                          resetSignal={colorResetSignal}
+                          onChange={setPosterBackground}
+                        />
+                        <ColorField
+                          id="poster-accent"
+                          label="Text & accent"
+                          value={posterAccent}
+                          resetSignal={colorResetSignal}
+                          onChange={setPosterAccent}
+                        />
+                      </div>
+                    </fieldset>
                     <p className="field-note">
                       Uses the generated QR as-is; the scan gate validates the composed poster before export. Poster
                       width follows the current size.
@@ -1317,34 +1333,55 @@ export function App() {
               </fieldset>
             ) : null}
 
-            <details className="code-drawer">
-              <summary>
-                <FileCode2 size={16} aria-hidden="true" />
-                SVG source
-              </summary>
-              <pre>{output?.svg ?? ""}</pre>
-            </details>
+            <div className="source-block">
+              <HelpTip topic="svg-source" />
+              <details className="code-drawer">
+                <summary>
+                  <FileCode2 size={16} aria-hidden="true" />
+                  SVG source
+                </summary>
+                <pre tabIndex={0} role="region" aria-label="SVG source code">
+                  {output?.svg ?? ""}
+                </pre>
+              </details>
+            </div>
           </section>
 
           <form
             className="panel controls"
-            aria-label="QR generator settings"
+            aria-labelledby="settings-heading"
             onSubmit={(event) => event.preventDefault()}
           >
             <div className="section-index">
-              <span>01</span>
-              <p>Configuration record</p>
+              <span aria-hidden="true">02</span>
+              <h2 id="settings-heading">Settings</h2>
+            </div>
+
+            <div className="mobile-status" aria-hidden="true">
+              {output ? <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(output.svg)}`} /> : null}
+              <span>
+                {drawing
+                  ? drawingLabel
+                  : fieldError
+                    ? `Fix the ${fieldError.label} field`
+                    : scanStatus === "pass"
+                      ? "Scans ✓"
+                      : scanStatus === "fail"
+                        ? "Scan check failed"
+                        : scanStatus === "checking"
+                          ? "Checking scan…"
+                          : "Nothing to check yet"}
+              </span>
             </div>
 
             <div className="field-group">
-              <label htmlFor="qr-data">Content</label>
+              <FieldHead help="content">
+                <label htmlFor="qr-data">Content</label>
+              </FieldHead>
               <textarea
                 id="qr-data"
                 value={data}
-                onChange={(event) => {
-                  setData(event.target.value);
-                  setExportNote(null);
-                }}
+                onChange={(event) => setData(event.target.value)}
                 rows={4}
                 spellCheck={false}
               />
@@ -1358,7 +1395,7 @@ export function App() {
             {variant === "classic" || variant === "fluid" ? (
               <>
                 <fieldset className="field-group">
-                  <legend>Error correction</legend>
+                  <GroupHead title="Error correction" help="ecc" />
                   <div className="segmented four">
                     {ERROR_LEVELS.map((level) => (
                       <button
@@ -1378,7 +1415,7 @@ export function App() {
                 {variant === "classic" ? (
                   <>
                     <fieldset className="field-group">
-                      <legend>Dot shape</legend>
+                      <GroupHead title="Dot shape" help="dot-shape" />
                       <div className="shape-grid">
                         {DOT_SHAPES.map((option) => (
                           <button
@@ -1396,7 +1433,7 @@ export function App() {
                     </fieldset>
 
                     <fieldset className="field-group">
-                      <legend>Eye shape (corners)</legend>
+                      <GroupHead title="Eye shape (corners)" help="eye-shape" />
                       <div className="shape-grid">
                         {DOT_SHAPES.filter((opt) => opt.value !== "custom").map((option) => (
                           <button
@@ -1415,25 +1452,23 @@ export function App() {
 
                     {shape === "custom" ? (
                       <div className="custom-box">
-                        <div className="field-group">
-                          <label htmlFor="custom-path">Custom SVG path</label>
-                          <textarea
-                            id="custom-path"
-                            value={customPath}
-                            onChange={(event) => setCustomPath(event.target.value)}
-                            rows={3}
-                            spellCheck={false}
-                          />
-                        </div>
+                        <TextualField
+                          id="custom-path"
+                          label="Custom SVG path"
+                          help="custom-path"
+                          rows={3}
+                          value={customPathInput}
+                          error={pathFieldError}
+                          onChange={updateCustomPath}
+                        />
                         <div className="field-row">
-                          <div className="field-group">
-                            <label htmlFor="custom-viewbox">ViewBox</label>
-                            <input
-                              id="custom-viewbox"
-                              value={customViewBox}
-                              onChange={(event) => setCustomViewBox(event.target.value)}
-                            />
-                          </div>
+                          <TextualField
+                            id="custom-viewbox"
+                            label="ViewBox"
+                            value={customViewBoxInput}
+                            error={viewBoxFieldError}
+                            onChange={updateViewBox}
+                          />
                         </div>
                       </div>
                     ) : null}
@@ -1441,7 +1476,7 @@ export function App() {
                 ) : (
                   <>
                     <fieldset className="field-group">
-                      <legend>Eye style</legend>
+                      <GroupHead title="Eye style" help="fluid-eye" />
                       <div className="segmented three">
                         {EYE_STYLES.map((option) => (
                           <button
@@ -1459,6 +1494,7 @@ export function App() {
                     <SliderField
                       id="fluid-radius"
                       label="Corner roundness"
+                      help="fluid-radius"
                       min={0}
                       max={50}
                       value={fluidRadius}
@@ -1468,27 +1504,43 @@ export function App() {
                   </>
                 )}
 
-                <ColorField id="foreground" label="Foreground" value={foreground} onChange={setForeground} />
-                <label className="check-row">
-                  <input
-                    id="eyes-match-foreground"
-                    type="checkbox"
-                    checked={eyesMatchForeground}
-                    onChange={(event) => {
-                      if (!event.target.checked) {
-                        setFinderColor(foreground);
-                      }
-                      setEyesMatchForeground(event.target.checked);
-                    }}
-                  />
-                  Eyes match foreground
-                </label>
+                <ColorField
+                  id="foreground"
+                  label="Foreground"
+                  help="foreground"
+                  value={foreground}
+                  resetSignal={colorResetSignal}
+                  onChange={setForeground}
+                />
+                <div className="check-line">
+                  <label className="check-row">
+                    <input
+                      id="eyes-match-foreground"
+                      type="checkbox"
+                      checked={eyesMatchForeground}
+                      onChange={(event) => {
+                        if (!event.target.checked) {
+                          setFinderColor(foreground);
+                        }
+                        setEyesMatchForeground(event.target.checked);
+                      }}
+                    />
+                    Eyes match foreground
+                  </label>
+                  <HelpTip topic="eyes-match" />
+                </div>
                 {!eyesMatchForeground ? (
-                  <ColorField id="finder-color" label="Eye color" value={finderColor} onChange={setFinderColor} />
+                  <ColorField
+                    id="finder-color"
+                    label="Eye colour"
+                    value={finderColor}
+                    resetSignal={colorResetSignal}
+                    onChange={setFinderColor}
+                  />
                 ) : null}
 
                 <fieldset className="field-group">
-                  <legend>Fill style</legend>
+                  <GroupHead title="Fill style" help="fill-style" />
                   <div className="segmented three">
                     {PAINT_MODES.map((option) => (
                       <button
@@ -1510,42 +1562,49 @@ export function App() {
                     <ColorField
                       id="gradient-end"
                       label="Gradient to"
+                      help="gradient-end"
                       value={gradientEnd}
+                      resetSignal={colorResetSignal}
                       onChange={setGradientEnd}
                     />
                     {paintMode === "linear" ? (
-                      <div className="field-group">
-                        <label htmlFor="gradient-angle">Gradient angle</label>
-                        <input
-                          id="gradient-angle"
-                          type="number"
-                          min="0"
-                          max="360"
-                          value={gradientAngle}
-                          onChange={(event) => setGradientAngle(event.target.valueAsNumber)}
-                        />
-                      </div>
+                      <NumberField
+                        id="gradient-angle"
+                        label="Gradient angle"
+                        help="gradient-angle"
+                        min={0}
+                        max={360}
+                        value={angleField.input}
+                        error={angleField.error}
+                        onChange={angleField.update}
+                      />
                     ) : null}
                   </>
                 ) : null}
 
                 <div className="field-row">
-                  <SizeField id="size" label="Size" value={sizeInput} error={sizeError} onChange={updateSize} />
-                  <div className="field-group">
-                    <label htmlFor="margin">Margin</label>
-                    <input
-                      id="margin"
-                      type="number"
-                      min="0"
-                      max="16"
-                      value={margin}
-                      onChange={(event) => setMargin(event.target.valueAsNumber)}
-                    />
-                  </div>
+                  <SizeField
+                    id="size"
+                    label="Size"
+                    help="size"
+                    value={sizeInput}
+                    error={sizeError}
+                    onChange={updateSize}
+                  />
+                  <NumberField
+                    id="margin"
+                    label="Margin"
+                    help="margin"
+                    min={0}
+                    max={16}
+                    value={marginField.input}
+                    error={marginField.error}
+                    onChange={marginField.update}
+                  />
                 </div>
 
                 <fieldset className="field-group">
-                  <legend>Export background</legend>
+                  <GroupHead title="Export background" help="background-mode" />
                   <div className="segmented two">
                     <button
                       aria-pressed={backgroundMode === "none"}
@@ -1561,23 +1620,33 @@ export function App() {
                       onClick={() => setBackgroundMode("colored")}
                       type="button"
                     >
-                      Colored
+                      Coloured
                     </button>
                   </div>
                 </fieldset>
 
                 {backgroundMode === "colored" ? (
-                  <ColorField id="background" label="Background" value={backgroundColor} onChange={setBackgroundColor} />
+                  <ColorField
+                    id="background"
+                    label="Background"
+                    help="background"
+                    value={backgroundColor}
+                    resetSignal={colorResetSignal}
+                    onChange={setBackgroundColor}
+                  />
                 ) : null}
 
                 {variant === "classic" ? (
                   <fieldset className="field-group logo-fieldset">
-                    <legend>Center logo</legend>
+                    <GroupHead title="Centre logo" help="logo" />
                     <label className="upload-target" htmlFor="logo-upload">
                       <ImagePlus size={18} aria-hidden="true" />
-                      <span>{logoName || "Upload logo / icon"}</span>
+                      <span id="logo-upload-title">Upload logo</span>
                       <input
+                        ref={logoInputRef}
                         accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                        aria-labelledby="logo-upload-title"
+                        aria-describedby={logoName ? "logo-upload-file" : undefined}
                         id="logo-upload"
                         type="file"
                         onChange={(event) => {
@@ -1586,11 +1655,12 @@ export function App() {
                         }}
                       />
                     </label>
-                    {logoError ? (
-                      <p className="inline-error" role="alert">
-                        {logoError}
+                    {logoName ? (
+                      <p className="field-note" id="logo-upload-file">
+                        Selected: {logoName}
                       </p>
                     ) : null}
+                    {logoError ? <p className="inline-error">{logoError}</p> : null}
                     {logoSrc ? (
                       <div className="logo-controls">
                         <div className="logo-preview">
@@ -1600,6 +1670,7 @@ export function App() {
                           <SliderField
                             id="logo-size"
                             label="Logo size"
+                            help="logo-size"
                             min={8}
                             max={32}
                             value={logoSizeRatio}
@@ -1609,26 +1680,31 @@ export function App() {
                           <SliderField
                             id="logo-padding"
                             label="Clear space"
+                            help="logo-space"
                             min={0}
                             max={80}
                             value={logoPaddingRatio}
                             suffix="%"
                             onChange={setLogoPaddingRatio}
                           />
-                          <label className="check-row">
-                            <input
-                              id="logo-show-plate"
-                              type="checkbox"
-                              checked={logoShowPlate}
-                              onChange={(event) => setLogoShowPlate(event.target.checked)}
-                            />
-                            Show plate
-                          </label>
+                          <div className="check-line">
+                            <label className="check-row">
+                              <input
+                                id="logo-show-plate"
+                                type="checkbox"
+                                checked={logoShowPlate}
+                                onChange={(event) => setLogoShowPlate(event.target.checked)}
+                              />
+                              Show plate
+                            </label>
+                            <HelpTip topic="logo-plate" />
+                          </div>
                           {logoShowPlate ? (
                             <ColorField
                               id="logo-background"
                               label="Logo plate"
                               value={logoBackgroundColor}
+                              resetSignal={colorResetSignal}
                               onChange={setLogoBackgroundColor}
                             />
                           ) : null}
@@ -1640,6 +1716,7 @@ export function App() {
                             setLogoSrc("");
                             setLogoName("");
                             setLogoError(null);
+                            logoInputRef.current?.focus();
                           }}
                         >
                           <X size={16} aria-hidden="true" />
@@ -1655,27 +1732,29 @@ export function App() {
             {variant === "pixel" || variant === "halftone" ? (
               <>
                 <fieldset className="field-group">
-                  <legend>Source image</legend>
+                  <GroupHead title="Source image" help="source-image" />
                   <label className="upload-target" htmlFor="art-image-upload">
                     <ImagePlus size={18} aria-hidden="true" />
-                    <span>{imageName || "Upload image"}</span>
+                    <span id="art-image-title">Upload image</span>
                     <input
                       ref={imageInputRef}
                       accept="image/png,image/jpeg,image/webp,image/gif"
+                      aria-labelledby="art-image-title"
+                      aria-describedby={imageName ? "art-image-file" : undefined}
                       id="art-image-upload"
                       type="file"
                       onChange={(event) => {
                         handleImageUpload(event.target.files?.[0]);
                         event.target.value = "";
-                        setExportNote(null);
                       }}
                     />
                   </label>
-                  {imageError ? (
-                    <p className="inline-error" role="alert">
-                      {imageError}
+                  {imageName ? (
+                    <p className="field-note" id="art-image-file">
+                      Selected: {imageName}
                     </p>
                   ) : null}
+                  {imageError ? <p className="inline-error">{imageError}</p> : null}
                   {imageSrc ? (
                     <div className="logo-controls">
                       <div className="logo-preview">
@@ -1688,6 +1767,7 @@ export function App() {
                           setImageSrc("");
                           setImageName("");
                           setImageError(null);
+                          imageInputRef.current?.focus();
                         }}
                       >
                         <X size={16} aria-hidden="true" />
@@ -1699,7 +1779,7 @@ export function App() {
 
                 {variant === "pixel" ? (
                   <fieldset className="field-group">
-                    <legend>Detail</legend>
+                    <GroupHead title="Detail" help="pixel-detail" />
                     <div className="segmented three">
                       {PIXEL_DETAILS.map((option) => (
                         <button
@@ -1719,6 +1799,7 @@ export function App() {
                   <SliderField
                     id="halftone-strength"
                     label="Photo strength"
+                    help="halftone-strength"
                     min={0}
                     max={100}
                     value={halftoneStrength}
@@ -1730,31 +1811,44 @@ export function App() {
                 <SliderField
                   id="image-contrast"
                   label="Image contrast"
+                  help="image-contrast"
                   min={0}
                   max={100}
                   value={imageContrast}
                   suffix="%"
                   onChange={setImageContrast}
                 />
-                <label className="check-row">
-                  <input
-                    id="image-invert"
-                    type="checkbox"
-                    checked={imageInvert}
-                    onChange={(event) => setImageInvert(event.target.checked)}
-                  />
-                  Invert image
-                </label>
+                <div className="check-line">
+                  <label className="check-row">
+                    <input
+                      id="image-invert"
+                      type="checkbox"
+                      checked={imageInvert}
+                      onChange={(event) => setImageInvert(event.target.checked)}
+                    />
+                    Invert image
+                  </label>
+                  <HelpTip topic="image-invert" />
+                </div>
                 <div className="field-row">
-                  <ColorField id="image-foreground" label="Foreground" value={foreground} onChange={setForeground} />
+                  <ColorField
+                    id="image-foreground"
+                    label="Foreground"
+                    help="foreground"
+                    value={foreground}
+                    resetSignal={colorResetSignal}
+                    onChange={setForeground}
+                  />
                   <ColorField
                     id="image-background"
                     label="Background"
+                    help="background"
                     value={backgroundColor}
+                    resetSignal={colorResetSignal}
                     onChange={setBackgroundColor}
                   />
                 </div>
-                <SizeField id="size" label="Size" value={sizeInput} error={sizeError} onChange={updateSize} />
+                <SizeField id="size" label="Size" help="size" value={sizeInput} error={sizeError} onChange={updateSize} />
                 <p className="field-note">
                   {variant === "pixel"
                     ? "The image is solved into the QR modules themselves without overlaying pixels on top."
@@ -1766,7 +1860,9 @@ export function App() {
             {variant === "doodle" || variant === "icons" ? (
               <>
                 <div className="field-group">
-                  <label htmlFor="qr-message">Message on the code</label>
+                  <FieldHead help="message">
+                    <label htmlFor="qr-message">Message on the code</label>
+                  </FieldHead>
                   <input
                     id="qr-message"
                     type="text"
@@ -1781,7 +1877,7 @@ export function App() {
                 </div>
 
                 <fieldset className="field-group">
-                  <legend>Ink</legend>
+                  <GroupHead title="Ink" help="ink" />
                   <div className="ink-grid">
                     {ART_INKS.map((option) => (
                       <button
@@ -1802,14 +1898,27 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <ColorField id="custom-ink" label="Custom ink" value={ink} onChange={setInk} />
+                  <ColorField
+                    id="custom-ink"
+                    label="Custom ink"
+                    value={ink}
+                    resetSignal={colorResetSignal}
+                    onChange={setInk}
+                  />
                 </fieldset>
 
                 {variant === "icons" ? (
-                  <ColorField id="icon-fill" label="Icon fill" value={iconFill} onChange={setIconFill} />
+                  <ColorField
+                    id="icon-fill"
+                    label="Icon fill"
+                    help="icon-fill"
+                    value={iconFill}
+                    resetSignal={colorResetSignal}
+                    onChange={setIconFill}
+                  />
                 ) : null}
 
-                <SizeField id="size" label="Size" value={sizeInput} error={sizeError} onChange={updateSize} />
+                <SizeField id="size" label="Size" help="size" value={sizeInput} error={sizeError} onChange={updateSize} />
 
                 <p className="field-note">
                   {variant === "doodle"
@@ -1821,7 +1930,10 @@ export function App() {
             ) : null}
           </form>
         </div>
-      </section>
-    </main>
+        <p className="sr-only" role="status">
+          {liveMessage}
+        </p>
+      </main>
+    </div>
   );
 }

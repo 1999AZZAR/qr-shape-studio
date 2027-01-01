@@ -86,7 +86,8 @@ button {
 
 .workspace {
   width: min(1480px, 100%);
-  margin: 0 auto;
+  margin-right: auto;
+  margin-left: auto;
 }
 
 .topbar,
@@ -107,7 +108,7 @@ button {
   margin: 0 0 var(--space-1);
   color: var(--color-muted);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -141,8 +142,8 @@ h2 {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
-  grid-template-areas: "controls preview";
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  grid-template-areas: "preview controls";
   gap: var(--space-8);
   align-items: start;
 }
@@ -204,9 +205,9 @@ h2 {
   line-height: 0.8;
 }
 
-.section-index p {
+.section-index h2 {
   margin: 0;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -226,7 +227,8 @@ h2 {
 }
 
 label,
-legend {
+legend,
+.field-head > span:first-child {
   color: var(--color-text);
   font-family: "Courier New", ui-monospace, monospace;
   font-size: 0.75rem;
@@ -329,7 +331,8 @@ summary:focus-visible {
 .ink-grid .shape-card {
   gap: 6px;
   padding: var(--space-2) 2px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .ink-grid .shape-swatch {
@@ -365,7 +368,7 @@ summary:focus-visible {
 .segmented small {
   color: var(--color-muted);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 .segmented button.active,
@@ -406,7 +409,7 @@ summary:focus-visible {
 .shape-card small {
   color: var(--color-muted);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1.2;
   text-align: center;
 }
@@ -454,7 +457,8 @@ summary:focus-visible {
   gap: var(--space-2) var(--space-3);
 }
 
-.color-field label {
+.color-field .field-head,
+.color-field .field-wide {
   grid-column: 1 / -1;
 }
 
@@ -471,8 +475,9 @@ input[type="color"] {
   text-transform: lowercase;
 }
 
-.label-count {
-  float: right;
+.field-head > span.label-count {
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 0.75rem;
   color: var(--color-muted);
   font-weight: 500;
   letter-spacing: 0;
@@ -519,7 +524,7 @@ code {
   cursor: pointer;
 }
 
-.primary-button:disabled {
+.primary-button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -858,5 +863,223 @@ pre {
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
+  }
+}
+
+fieldset {
+  position: relative;
+  min-width: 0;
+}
+
+fieldset legend.sr-only {
+  margin: -1px;
+  padding: 0;
+}
+
+.field-head,
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.field-head > label,
+.field-head > span:first-child,
+.check-line > .check-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.help-trigger {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.field-head > .help-trigger {
+  margin-block: -8px;
+}
+
+/* Keeps the focus ring above the control that follows. */
+.help-trigger:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.preview-toolbar {
+  margin-top: var(--space-3);
+}
+
+.help-trigger > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-strong-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.help-trigger[aria-expanded="true"] > span {
+  background: var(--color-text);
+  color: #fffaf0;
+}
+
+/* No `display` here: it would override the hidden state of a closed popover. */
+.help-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 16px));
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-strong-border);
+  background: #fffaf0;
+  color: var(--color-text);
+  font-family: "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.5;
+  text-align: left;
+  text-transform: none;
+}
+
+.help-panel[data-sheet] {
+  width: calc(100vw - 16px);
+}
+
+.help-panel:popover-open:not([data-placed]) {
+  visibility: hidden;
+}
+
+.help-panel p {
+  margin: 0;
+}
+
+.module-count {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+}
+
+.export-reason {
+  min-height: 1.45em;
+  margin-top: var(--space-2);
+  text-align: right;
+}
+
+.export-note:empty {
+  position: absolute;
+}
+
+.source-block {
+  position: relative;
+}
+
+.source-block > .help-trigger {
+  position: absolute;
+  top: var(--space-4);
+  right: 0;
+}
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 3;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-text);
+  color: #fffaf0;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.mobile-status {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  html {
+    scroll-padding-top: 72px;
+  }
+
+  .mobile-status {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 64px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-strong-border);
+    background: var(--color-surface);
+    font-family: "Courier New", ui-monospace, monospace;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .mobile-status img {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    background: #fff;
+  }
+
+  .export-reason {
+    text-align: left;
+  }
+
+  .toolbar-actions .primary-button {
+    flex: 1 1 118px;
+    gap: var(--space-1);
+    width: auto;
+    padding: 0 var(--space-2);
+    white-space: nowrap;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .help-panel {
+    position: static;
+    width: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-pressed="true"] {
+    border: 4px solid Highlight;
+  }
+
+  .shape-swatch {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .help-panel,
+  .help-trigger > span {
+    border-color: CanvasText;
+  }
+
+  .primary-button[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
   }
 }

@@ -33,23 +33,25 @@ function assertRatio(value: number, field: string, min: number, max: number): vo
   }
 }
 
+export function customPathError(path: string): string | null {
+  if (!path.trim()) {
+    return "dot.custom.path must not be empty";
+  }
+  return PATH_DATA_PATTERN.test(path) ? null : "dot.custom.path must contain SVG path data only";
+}
+
+export function viewBoxError(viewBox: string): string | null {
+  const values = viewBox.trim().split(/\s+/).map(Number);
+  if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) {
+    return "dot.custom.viewBox must contain four numeric values";
+  }
+  return values[2] > 0 && values[3] > 0 ? null : "dot.custom.viewBox width and height must be positive";
+}
+
 function validateCustomShape(custom: CustomShape): void {
-  if (!custom.path.trim()) {
-    throw new Error("dot.custom.path must not be empty");
-  }
-
-  if (!PATH_DATA_PATTERN.test(custom.path)) {
-    throw new Error("dot.custom.path must contain SVG path data only");
-  }
-
-  const viewBox = custom.viewBox.trim().split(/\s+/).map(Number);
-
-  if (viewBox.length !== 4 || viewBox.some((value) => !Number.isFinite(value))) {
-    throw new Error("dot.custom.viewBox must contain four numeric values");
-  }
-
-  if (viewBox[2] <= 0 || viewBox[3] <= 0) {
-    throw new Error("dot.custom.viewBox width and height must be positive");
+  const problem = customPathError(custom.path) ?? viewBoxError(custom.viewBox);
+  if (problem) {
+    throw new Error(problem);
   }
 }
 

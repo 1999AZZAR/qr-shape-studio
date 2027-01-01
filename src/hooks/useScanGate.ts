@@ -9,30 +9,33 @@ export function useScanGate(
   text: string,
   enabled: boolean,
 ): ScanStatus {
-  const [status, setStatus] = useState<ScanStatus>("idle");
+  const [result, setResult] = useState<{ svg: string; text: string; ok: boolean } | null>(null);
+  const active = enabled && Boolean(svg) && modules > 0 && Boolean(text.trim());
 
   useEffect(() => {
-    if (!enabled || !svg || modules <= 0 || !text.trim()) {
-      setStatus("idle");
+    if (!active) {
+      setResult(null);
       return;
     }
     let cancelled = false;
-    setStatus("checking");
     isReadable(svg, modules, text, () => cancelled)
+      .catch(() => false)
       .then((ok) => {
         if (!cancelled) {
-          setStatus(ok ? "pass" : "fail");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setStatus("fail");
+          setResult({ svg, text, ok });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [svg, modules, text, enabled]);
+  }, [svg, modules, text, active]);
 
-  return status;
+  if (!active) {
+    return "idle";
+  }
+  // A verdict only counts for the exact artwork it was computed from.
+  if (result?.svg !== svg || result.text !== text) {
+    return "checking";
+  }
+  return result.ok ? "pass" : "fail";
 }

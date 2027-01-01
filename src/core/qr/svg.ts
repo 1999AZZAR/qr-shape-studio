@@ -24,6 +24,9 @@ export function gradientMarkup(gradient: QRGradient): string {
   return `<defs><linearGradient id="qr-paint-gradient" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%">${stops}</linearGradient></defs>`;
 }
 
+const CIRCLE_RADIUS = 0.54;
+const SPARSE_SHAPES: ReadonlySet<DotShape> = new Set(["circle", "diamond", "custom"]);
+
 function renderModule(
   shape: DotShape,
   x: number,
@@ -37,7 +40,8 @@ function renderModule(
     case "rounded":
       return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${size * 0.28}" ry="${size * 0.28}"/>`;
     case "circle":
-      return `<circle cx="${x + size / 2}" cy="${y + size / 2}" r="${size / 2}"/>`;
+      // Slightly larger than the module so neighbouring dots touch; smaller dots fail the scan gate.
+      return `<circle cx="${x + size / 2}" cy="${y + size / 2}" r="${size * CIRCLE_RADIUS}"/>`;
     case "diamond": {
       const centerX = x + size / 2;
       const centerY = y + size / 2;
@@ -56,6 +60,81 @@ function renderModule(
     default:
       throw new Error(`Unsupported dot shape: ${shape satisfies never}`);
   }
+}
+
+/** Row/column centres of the alignment patterns for a symbol that is `moduleCount` wide. */
+export function alignmentCentres(moduleCount: number): number[] {
+  const version = (moduleCount - 17) / 4;
+  if (version < 2) {
+    return [];
+  }
+  const count = Math.floor(version / 7) + 2;
+  const step = version === 32 ? 26 : Math.ceil((moduleCount - 13) / (count * 2 - 2)) * 2;
+  const centres = [6];
+  for (let centre = moduleCount - 7; centres.length < count; centre -= step) {
+    centres.splice(1, 0, centre);
+  }
+  return centres;
+}
+
+function isAlignmentModule(row: number, column: number, moduleCount: number, centres: number[]): boolean {
+  const last = moduleCount - 7;
+  return centres.some((centreRow) =>
+    centres.some((centreColumn) => {
+      const onFinder =
+        (centreRow === 6 && (centreColumn === 6 || centreColumn === last)) || (centreRow === last && centreColumn === 6);
+      return !onFinder && Math.abs(row - centreRow) <= 2 && Math.abs(column - centreColumn) <= 2;
+    }),
+  );
+}
+
+function circleRing(x: number, y: number, size: number): string {
+  const centreX = x + size * 3.5;
+  const centreY = y + size * 3.5;
+  return [3.5, 2.5, 1.5]
+    .map((units) => {
+      const radius = units * size;
+      return `M${centreX - radius} ${centreY}a${radius} ${radius} 0 1 0 ${radius * 2} 0a${radius} ${radius} 0 1 0 ${-radius * 2} 0Z`;
+    })
+    .join("");
+}
+
+function roundedRing(x: number, y: number, size: number): string {
+  return (
+    [
+      [0, 7, 1.35],
+      [1, 5, 0.95],
+      [2, 3, 0.75],
+    ] as const
+  )
+    .map(([inset, span, corner]) => {
+      const left = x + inset * size;
+      const top = y + inset * size;
+      const right = left + span * size;
+      const bottom = top + span * size;
+      const radius = corner * size;
+      return `M${left + radius} ${top}H${right - radius}Q${right} ${top} ${right} ${top + radius}V${bottom - radius}Q${right} ${bottom} ${right - radius} ${bottom}H${left + radius}Q${left} ${bottom} ${left} ${bottom - radius}V${top + radius}Q${left} ${top} ${left + radius} ${top}Z`;
+    })
+    .join("");
+}
+
+function facetedRing(x: number, y: number, size: number): string {
+  return (
+    [
+      [0, 7, 2],
+      [1, 5, 1.3],
+      [2, 3, 0.8],
+    ] as const
+  )
+    .map(([inset, span, cut]) => {
+      const left = x + inset * size;
+      const top = y + inset * size;
+      const right = left + span * size;
+      const bottom = top + span * size;
+      const chamfer = cut * size;
+      return `M${left + chamfer} ${top}H${right - chamfer}L${right} ${top + chamfer}V${bottom - chamfer}L${right - chamfer} ${bottom}H${left + chamfer}L${left} ${bottom - chamfer}V${top + chamfer}Z`;
+    })
+    .join("");
 }
 
 export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig): string {
@@ -110,6 +189,18 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
 
   const mainDots: string[] = [];
   const finderDots: string[] = [];
+  const { finderShape } = config.dot;
+  // Non-square corner markers are drawn whole: built from separate modules they scan poorly or not at all.
+  const composedEye =
+    finderShape === "circle"
+      ? circleRing
+      : finderShape === "diamond"
+        ? facetedRing
+        : finderShape === "rounded"
+          ? roundedRing
+          : null;
+  // Sparse data shapes keep alignment patterns solid so scanners can still locate them.
+  const solidAlignment = SPARSE_SHAPES.has(config.dot.shape) ? alignmentCentres(moduleCount) : [];
 
   for (let row = 0; row < moduleCount; row += 1) {
     for (let column = 0; column < moduleCount; column += 1) {
@@ -126,7 +217,15 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
         continue;
       }
 
-      const shapeToUse = isFinderPattern ? config.dot.finderShape : config.dot.shape;
+      if (isFinderPattern && composedEye) {
+        continue;
+      }
+
+      const shapeToUse = isFinderPattern
+        ? finderShape
+        : isAlignmentModule(row, column, moduleCount, solidAlignment)
+          ? "square"
+          : config.dot.shape;
       const dotSvg = renderModule(
         shapeToUse,
         offset + column * moduleSize,
@@ -141,6 +240,18 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
         mainDots.push(dotSvg);
       }
     }
+  }
+
+  if (composedEye) {
+    const far = offset + (moduleCount - 7) * moduleSize;
+    const rings = [
+      [offset, offset],
+      [far, offset],
+      [offset, far],
+    ]
+      .map(([x, y]) => composedEye(x, y, moduleSize))
+      .join("");
+    finderDots.push(`<path fill-rule="evenodd" d="${rings}"/>`);
   }
 
   const mainFill = config.dot.gradient ? "url(#qr-paint-gradient)" : escapeXml(config.dot.color);
