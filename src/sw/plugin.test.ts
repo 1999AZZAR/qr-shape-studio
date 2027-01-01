@@ -11,9 +11,9 @@ const SHELL_FILES = [
   "assets/index-abc.css",
   "assets/plus-jakarta-sans-latin-800-abc.woff2",
   "manifest.json",
-  "icon-maskable-192.png",
+  "icon-maskable-192-v2.png",
 ];
-const SKIPPED_FILES = ["404.html", "sw.js", "og-image.png", "fonts/OFL.txt"];
+const SKIPPED_FILES = ["404.html", "service-worker.js", "og-image.png", "fonts/OFL.txt"];
 const TEMPLATE = 'const CACHE_NAME = "__CACHE_NAME__";\nconst PRECACHE = __PRECACHE__;';
 
 describe("service worker precache manifest", () => {
