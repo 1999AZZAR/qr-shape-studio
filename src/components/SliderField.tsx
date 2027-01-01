@@ -24,6 +24,10 @@ export function SliderField({
     <div className="field-group">
       <FieldHead help={help}>
         <label htmlFor={id}>{label}</label>
+        <code>
+          {value}
+          {suffix}
+        </code>
       </FieldHead>
       <input
         id={id}
@@ -34,10 +38,6 @@ export function SliderField({
         aria-valuetext={`${value}${suffix}`}
         onChange={(event) => onChange(event.target.valueAsNumber)}
       />
-      <code>
-        {value}
-        {suffix}
-      </code>
     </div>
   );
 }

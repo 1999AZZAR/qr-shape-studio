@@ -16,7 +16,9 @@ const BUDGET: Record<Look, { first: number; rush: number }> = {
 };
 
 export const ART_ROUNDS = 3;
-const WORKER_TIMEOUT_BUFFER_MS = 2500;
+// Only a guard against a hung worker: the search bounds its own running time, and a slow device needs the room.
+const WORKER_HANG_FACTOR = 3;
+const WORKER_HANG_BUFFER_MS = 15_000;
 
 export interface ArtProgress {
   round: number;
@@ -181,7 +183,7 @@ function searchPages(job: SearchJob, signal?: AbortSignal): Promise<Art[]> {
       worker.postMessage({ id, job });
     }
 
-    timer = setTimeout(finish, job.ms + WORKER_TIMEOUT_BUFFER_MS);
+    timer = setTimeout(finish, job.ms * WORKER_HANG_FACTOR + WORKER_HANG_BUFFER_MS);
   });
 }
 

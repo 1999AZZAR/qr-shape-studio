@@ -108,6 +108,13 @@ export function resolveQRConfig(config: QRConfig): ResolvedQRConfig {
     };
   }
 
+  if (
+    config.dot?.eyesMatchForeground !== undefined &&
+    typeof config.dot.eyesMatchForeground !== "boolean"
+  ) {
+    throw new Error("dot.eyesMatchForeground must be true or false");
+  }
+
   const background = config.export?.background ?? { type: "none" as const };
   if (background.type === "colored") {
     assertHexColor(background.color, "export.background.color");
@@ -148,6 +155,7 @@ export function resolveQRConfig(config: QRConfig): ResolvedQRConfig {
       finderColor: finderColor,
       custom: config.dot?.custom,
       gradient,
+      eyesMatchForeground: config.dot?.eyesMatchForeground,
     },
     export: {
       background,

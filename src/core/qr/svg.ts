@@ -10,25 +10,32 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-export function gradientMarkup(gradient: QRGradient): string {
+export const GRADIENT_ID = "qr-paint-gradient";
+
+/** Square the gradient spans, in the user space of whatever it paints. */
+export interface GradientArea {
+  origin: number;
+  size: number;
+}
+
+// userSpaceOnUse keeps one ramp across the whole code; the default restarts it inside every module.
+export function gradientMarkup(gradient: QRGradient, { origin, size }: GradientArea): string {
   const stops = `<stop offset="0%" stop-color="${escapeXml(gradient.from)}"/><stop offset="100%" stop-color="${escapeXml(gradient.to)}"/>`;
+  const centre = origin + size / 2;
   if (gradient.type === "radial") {
-    return `<defs><radialGradient id="qr-paint-gradient" cx="50%" cy="50%" r="70%">${stops}</radialGradient></defs>`;
+    return `<defs><radialGradient id="${GRADIENT_ID}" gradientUnits="userSpaceOnUse" cx="${centre}" cy="${centre}" r="${size * 0.7}">${stops}</radialGradient></defs>`;
   }
   const radians = ((gradient.angle ?? 45) * Math.PI) / 180;
-  const dx = Math.cos(radians) * 50;
-  const dy = Math.sin(radians) * 50;
-  const x1 = (50 - dx).toFixed(2);
-  const y1 = (50 - dy).toFixed(2);
-  const x2 = (50 + dx).toFixed(2);
-  const y2 = (50 + dy).toFixed(2);
-  return `<defs><linearGradient id="qr-paint-gradient" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%">${stops}</linearGradient></defs>`;
+  const dx = (Math.cos(radians) * size) / 2;
+  const dy = (Math.sin(radians) * size) / 2;
+  const at = (value: number) => value.toFixed(2);
+  return `<defs><linearGradient id="${GRADIENT_ID}" gradientUnits="userSpaceOnUse" x1="${at(centre - dx)}" y1="${at(centre - dy)}" x2="${at(centre + dx)}" y2="${at(centre + dy)}">${stops}</linearGradient></defs>`;
 }
 
 const CIRCLE_RADIUS = 0.54;
 const SPARSE_SHAPES: ReadonlySet<DotShape> = new Set(["circle", "diamond", "custom"]);
 
-function renderModule(
+export function renderModule(
   shape: DotShape,
   x: number,
   y: number,
@@ -89,7 +96,17 @@ function isAlignmentModule(row: number, column: number, moduleCount: number, cen
   );
 }
 
-function circleRing(x: number, y: number, size: number): string {
+export function squareRing(x: number, y: number, size: number): string {
+  return [
+    [0, 7],
+    [1, 5],
+    [2, 3],
+  ]
+    .map(([inset, span]) => `M${x + inset * size} ${y + inset * size}h${span * size}v${span * size}h${-span * size}Z`)
+    .join("");
+}
+
+export function circleRing(x: number, y: number, size: number): string {
   const centreX = x + size * 3.5;
   const centreY = y + size * 3.5;
   return [3.5, 2.5, 1.5]
@@ -100,7 +117,7 @@ function circleRing(x: number, y: number, size: number): string {
     .join("");
 }
 
-function roundedRing(x: number, y: number, size: number): string {
+export function roundedRing(x: number, y: number, size: number): string {
   return (
     [
       [0, 7, 1.35],
@@ -119,7 +136,7 @@ function roundedRing(x: number, y: number, size: number): string {
     .join("");
 }
 
-function facetedRing(x: number, y: number, size: number): string {
+export function facetedRing(x: number, y: number, size: number): string {
   return (
     [
       [0, 7, 2],
@@ -149,7 +166,7 @@ export function renderQRCodeSvg(modules: QRMatrix, config: ResolvedQRConfig): st
   ];
 
   if (config.dot.gradient) {
-    parts.push(gradientMarkup(config.dot.gradient));
+    parts.push(gradientMarkup(config.dot.gradient, { origin: offset, size: moduleCount * moduleSize }));
   }
 
   if (background.type === "colored") {
@@ -191,7 +208,7 @@ export function renderQRCodeSvg(modules: QRMatrix, config: ResolvedQRConfig): st
   const mainDots: string[] = [];
   const finderDots: string[] = [];
   const { finderShape } = config.dot;
-  // Non-square corner markers are drawn whole: built from separate modules they scan poorly or not at all.
+  // Corner markers are drawn whole: separate modules leave hairline seams and, once shaped, scan poorly.
   const composedEye =
     finderShape === "circle"
       ? circleRing
@@ -199,7 +216,9 @@ export function renderQRCodeSvg(modules: QRMatrix, config: ResolvedQRConfig): st
         ? facetedRing
         : finderShape === "rounded"
           ? roundedRing
-          : null;
+          : finderShape === "square"
+            ? squareRing
+            : null;
   // Sparse data shapes keep alignment patterns solid so scanners can still locate them.
   const solidAlignment = SPARSE_SHAPES.has(config.dot.shape) ? alignmentCentres(moduleCount) : [];
 
@@ -255,19 +274,19 @@ export function renderQRCodeSvg(modules: QRMatrix, config: ResolvedQRConfig): st
     finderDots.push(`<path fill-rule="evenodd" d="${rings}"/>`);
   }
 
-  const mainFill = config.dot.gradient ? "url(#qr-paint-gradient)" : escapeXml(config.dot.color);
+  const mainFill = config.dot.gradient ? `url(#${GRADIENT_ID})` : escapeXml(config.dot.color);
+  const eyesMatch = config.dot.eyesMatchForeground ?? config.dot.finderColor === config.dot.color;
   const finderFill =
-    config.dot.gradient && config.dot.finderColor === config.dot.color
-      ? "url(#qr-paint-gradient)"
-      : escapeXml(config.dot.finderColor);
+    config.dot.gradient && eyesMatch ? `url(#${GRADIENT_ID})` : escapeXml(config.dot.finderColor);
 
-  parts.push(`<g fill="${mainFill}">`);
-  parts.push(mainDots.join(""));
-  parts.push("</g>");
+  // Custom modules carry their own transform, which would restart a gradient in each one, so they clip it instead.
+  const paint = (id: string, dots: string[], fill: string, custom: boolean): string =>
+    custom && fill.startsWith("url(")
+      ? `<clipPath id="${id}">${dots.join("")}</clipPath><rect width="${size}" height="${size}" fill="${fill}" clip-path="url(#${id})"/>`
+      : `<g fill="${fill}">${dots.join("")}</g>`;
 
-  parts.push(`<g fill="${finderFill}">`);
-  parts.push(finderDots.join(""));
-  parts.push("</g>");
+  parts.push(paint("qr-dot-clip", mainDots, mainFill, config.dot.shape === "custom"));
+  parts.push(paint("qr-eye-clip", finderDots, finderFill, finderShape === "custom"));
 
   if (logo) {
     if (logo.showPlate) {

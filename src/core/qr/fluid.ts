@@ -101,7 +101,7 @@ export async function generateFluidQRCode(config: FluidConfig): Promise<QRResult
     "<title>Generated QR code</title>",
   ];
   if (resolved.dot.gradient) {
-    parts.push(gradientMarkup(resolved.dot.gradient));
+    parts.push(gradientMarkup(resolved.dot.gradient, { origin: 0, size: n }));
   }
   if (background.type === "colored") {
     parts.push(
@@ -109,10 +109,10 @@ export async function generateFluidQRCode(config: FluidConfig): Promise<QRResult
     );
   }
   const mainPaint = resolved.dot.gradient ? "url(#qr-paint-gradient)" : resolved.dot.color;
+  const eyesMatch =
+    resolved.dot.eyesMatchForeground ?? resolved.dot.finderColor === resolved.dot.color;
   const eyePaint =
-    resolved.dot.gradient && resolved.dot.finderColor === resolved.dot.color
-      ? "url(#qr-paint-gradient)"
-      : resolved.dot.finderColor;
+    resolved.dot.gradient && eyesMatch ? "url(#qr-paint-gradient)" : resolved.dot.finderColor;
   const radius = cornerRadius;
   const mainPaths: string[] = [];
   for (let row = 0; row < n; row += 1) {

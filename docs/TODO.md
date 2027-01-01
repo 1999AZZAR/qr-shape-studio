@@ -1,28 +1,14 @@
-# QR Shape Studio Roadmap & TODOs
+# Roadmap & TODOs
 
-This document tracks planned refinements and upcoming features for the project.
+Completed in the current build: finder/eye shapes, input debouncing, logo plate toggle and overlap cleanup, gradients, distinct eye colours, solid/linear/radial fill, custom colour pickers and hex input, all six styles, poster frame, scan gate, accessible help popovers, PWA/offline shell, SEO metadata/404/CLS, export safety, encoder cache, scannability tests and CI.
 
-## High Priority Refinements
+## Future enhancements
 
-- [x] **Position/Finder Patterns (The "Eyes")**
-  - **Issue:** Custom dot shapes (circles, diamonds, etc.) are currently applied uniformly to every module, breaking the 3 large corner position patterns into individual dots. This looks messy and can hurt scannability.
-  - **Task:** Update the SVG renderer to detect the 7x7 corner modules.
-  - **Task:** Add settings to let users define the shape of the eyes independently from the main data dots (e.g., solid squares, rounded corners, etc.).
-
-- [x] **Input Debouncing for Performance**
-  - **Issue:** Generating the QR code on every single keystroke causes UI stuttering for large inputs because `QRCode.create` is synchronous.
-  - **Task:** Implement a debounce hook (e.g., 300ms) for the QR data input or the generation effect.
-
-- [x] **Logo Plate Toggle**
-  - **Issue:** The logo feature forces a colored background plate (`<rect>`) behind the logo image.
-  - **Task:** Add a toggle in the UI to allow hiding the logo plate so transparent PNG logos can sit directly on the QR code.
-
-## Future Enhancements
-
-- [ ] **Gradient Support**
-  - Add support for Linear and Radial gradients for the foreground color.
-- [x] **Distinct Eye Colors**
-  - Add options to color the corner position patterns differently from the main dots.
-- [ ] **Export Options**
-  - Allow higher DPI scaling for PNG exports.
-  - Add WebP/JPEG export options.
+- [ ] **Bundle splitting** — lazy-load Doodle/Icons/QArt/Halftone/Poster modules and jsQR to reduce the initial JS bundle below the 500 kB warning threshold; handle `vite:preloadError` after redeploys.
+- [ ] **Node 22 / Vite 7 / Vitest 5** follow-up (Node 20 EOL was 2026-04-30); update Docker, CI and `.nvmrc` together.
+- [ ] **More export formats** — WebP/JPEG/PDF (vector poster PDF), copy-to-clipboard PNG.
+- [ ] **Direct phone testing** — real-device scan verification workflow; screen-reader checks with NVDA/VoiceOver/TalkBack; Safari/Firefox verification.
+- [ ] **Doodle candidate preview** — show the best candidate while searching and pre-warm the worker on Doodle/Icons hover/focus; measure on low-end hardware.
+- [ ] **Additional guides** — print-size, logo safety and halftone guides with working examples; Indonesian interface/localisation with reciprocal `hreflang`.
+- [ ] **Hosting follow-ups** — HSTS in shared-caddy for this host; accurate sitemap `lastmod` in the hub Worker; Search Console setup and GlassGallery projects link.
+- [ ] **Doodle QR permission** — confirm redistribution permission with the Doodle QR author.

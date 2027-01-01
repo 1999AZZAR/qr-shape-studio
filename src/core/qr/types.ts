@@ -21,6 +21,7 @@ export interface QRDotConfig {
   finderColor?: string;
   custom?: CustomShape;
   gradient?: QRGradient;
+  eyesMatchForeground?: boolean;
 }
 
 export type QRBackground =
@@ -64,6 +65,7 @@ export interface ResolvedQRConfig {
     finderColor: string;
     custom?: CustomShape;
     gradient?: QRGradient;
+    eyesMatchForeground?: boolean;
   };
   export: {
     background: QRBackground;

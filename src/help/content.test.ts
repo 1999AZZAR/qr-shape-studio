@@ -15,7 +15,10 @@ describe("HELP", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("covers every field in the help inventory", () => {
-    expect(entries).toHaveLength(39);
+  // Help is reserved for fields whose effect on scanning or on the output is not evident from the label.
+  it("keeps the key topics and stays small", () => {
+    expect(entries.map(([id]) => id).sort()).toEqual(
+      ["content", "custom-path", "ecc", "halftone-strength", "logo", "margin", "message", "pixel-detail", "poster", "scan"],
+    );
   });
 });

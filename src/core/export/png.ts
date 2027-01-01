@@ -1,3 +1,6 @@
+import jsQR from "jsqr";
+import { canonical } from "../scan/check";
+
 export interface PngDeps {
   createImage: () => HTMLImageElement;
   createCanvas: () => HTMLCanvasElement;
@@ -37,11 +40,39 @@ function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
+function verifyCanvas(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  expectedText: string,
+  deps: PngDeps,
+): void {
+  const scale = Math.min(1, 1024 / Math.max(width, height));
+  const checkWidth = Math.max(1, Math.round(width * scale));
+  const checkHeight = Math.max(1, Math.round(height * scale));
+  const check = deps.createCanvas();
+  check.width = checkWidth;
+  check.height = checkHeight;
+  const ctx = check.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    throw new Error("Canvas 2D context unavailable");
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, checkWidth, checkHeight);
+  ctx.drawImage(canvas, 0, 0, checkWidth, checkHeight);
+  const image = ctx.getImageData(0, 0, checkWidth, checkHeight);
+  const got = jsQR(image.data, checkWidth, checkHeight, { inversionAttempts: "dontInvert" });
+  if (!got || canonical(got.data) !== canonical(expectedText)) {
+    throw new Error("PNG cannot be read at this size");
+  }
+}
+
 export async function svgToPngBlob(
   svg: string,
   width: number,
   height: number,
   deps: PngDeps = browserDeps,
+  verifyText?: string,
 ): Promise<Blob> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
     throw new Error("PNG width and height must be positive integers");
@@ -58,6 +89,9 @@ export async function svgToPngBlob(
     const image = deps.createImage();
     await loadImage(image, url);
     context.drawImage(image, 0, 0, width, height);
+    if (verifyText) {
+      verifyCanvas(canvas, width, height, verifyText, deps);
+    }
     return await encodePng(canvas);
   } finally {
     deps.revokeObjectURL(url);

@@ -19,6 +19,7 @@ export function ColorField({
   help,
   resetSignal,
   onChange,
+  onInvalid,
 }: {
   id: string;
   label: string;
@@ -27,14 +28,23 @@ export function ColorField({
   /** Changing this discards a rejected draft even when the colour itself did not change. */
   resetSignal?: number;
   onChange: (value: string) => void;
+  /** Reports a rejected draft, so export can refuse to use the colour still applied behind it. */
+  onInvalid?: (id: string, invalid: boolean) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState(false);
   const errorId = `${id}-error`;
+  const normalizedDraft = normalizeHexColor(draft);
+  const pending = normalizedDraft !== value.toLowerCase();
   useEffect(() => {
     setDraft(value);
     setInvalid(false);
   }, [value, resetSignal]);
+
+  useEffect(() => {
+    onInvalid?.(id, invalid || pending);
+    return () => onInvalid?.(id, false);
+  }, [id, invalid, onInvalid, pending]);
 
   const commitDraft = () => {
     const normalized = normalizeHexColor(draft);
@@ -55,6 +65,7 @@ export function ColorField({
       <FieldHead help={help}>
         <label htmlFor={id}>{label}</label>
       </FieldHead>
+      <div className={invalid ? "color-control invalid" : "color-control"}>
       <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
       <input
         aria-label={`${label} hex colour`}
@@ -83,9 +94,10 @@ export function ColorField({
           }
         }}
       />
+      </div>
       {invalid ? (
-        <p className="inline-error field-wide" id={errorId} role="alert">
-          Use a colour like #1a2b3c
+        <p className="inline-error" id={errorId} role="alert">
+          Use a colour like #1a2b3c. The last valid colour is still shown.
         </p>
       ) : null}
     </div>

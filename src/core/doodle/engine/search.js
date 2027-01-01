@@ -7,6 +7,18 @@ import { search as searchIcons } from './icon-page.js';
 const DRAFTING = 0.3; // share of the time spent on first drafts; the rest goes into improving the best one
 const HEAT = 9; // how much worse a page may get for a while, in points
 const DUDS = 40; // layouts that may fail before a message counts as impossible
+const MIN_STEPS = 90; // improvements a page gets even on a slow device
+const PATIENCE = 2.5; // but never for longer than this many times the planned duration
+
+/**
+ * How far an improvement run has got, from 0 to 1. It needs both its planned time and its minimum number of
+ * steps, so a slow or busy device works longer instead of returning a rough page.
+ * @param {number} elapsed time spent, as a share of the planned duration
+ * @param {number} steps improvements made so far
+ */
+function improvement(elapsed, steps) {
+  return Math.max(Math.min(elapsed, steps / MIN_STEPS), elapsed / PATIENCE);
+}
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 32);
 
@@ -45,11 +57,14 @@ async function searchDoodles({ text, message, ms, rush }, wanted, hurried, seed)
     else if (!draft || next.best.score < draft.best.score) draft = next;
     await rest();
   }
-  while (draft && wanted() && spent() < 1) {
-    improve(draft, spent() < 0.85 ? HEAT * (0.85 - spent()) : 0);
+  let steps = 0;
+  const progress = () => (hurried() ? spent() : improvement(spent(), steps));
+  for (let done = progress(); draft && wanted() && done < 1; done = progress()) {
+    improve(draft, done < 0.85 ? HEAT * (0.85 - done) : 0);
+    steps++;
     await rest();
   }
   return draft && wanted() ? [finish(draft)] : [];
 }
 
-export { search };
+export { search, improvement, MIN_STEPS, PATIENCE };

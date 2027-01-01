@@ -7,6 +7,19 @@ import {
   normalizeQRText,
   renderArtSvg,
 } from "./generate";
+import { improvement, MIN_STEPS, PATIENCE } from "./engine/search.js";
+
+describe("doodle search budget", () => {
+  it("is done on a fast device once its planned time is up", () => {
+    expect(improvement(1, MIN_STEPS * 3)).toBe(1);
+    expect(improvement(0.5, MIN_STEPS * 3)).toBe(0.5);
+  });
+
+  it("keeps a slow device working until it has made enough attempts, within a ceiling", () => {
+    expect(improvement(1, MIN_STEPS / 2)).toBe(0.5);
+    expect(improvement(PATIENCE, 1)).toBe(1);
+  });
+});
 
 describe("doodle variants", () => {
   it("normalises bare domains into links", () => {

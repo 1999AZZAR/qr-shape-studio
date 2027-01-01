@@ -14,7 +14,7 @@ describe("scan-safe shapes", () => {
     }
   });
 
-  it.each(["rounded", "circle", "diamond"] as const)("draws %s corner markers as three whole rings", async (finderShape) => {
+  it.each(["square", "rounded", "circle", "diamond"] as const)("draws %s corner markers as three whole rings", async (finderShape) => {
     const { svg } = await generateQRCode({ data: "https://example.com", dot: { shape: "square", finderShape } });
     const rings = svg.match(/<path fill-rule="evenodd" d="([^"]+)"/)?.[1] ?? "";
     expect(rings.match(/Z/g)).toHaveLength(9);
@@ -25,8 +25,9 @@ describe("scan-safe shapes", () => {
     const circle = await generateQRCode({ data, dot: { shape: "circle", finderShape: "square" } });
     const diamond = await generateQRCode({ data, dot: { shape: "diamond", finderShape: "diamond" } });
     const solid = (svg: string) => svg.match(/<rect x=/g)?.length ?? 0;
-    // 99 dark finder modules plus the 17 dark modules of one alignment pattern.
-    expect(solid(circle.svg)).toBe(116);
+    // Corner markers are whole paths, so only the 17 dark modules of one alignment pattern remain as squares.
+    expect(solid(circle.svg)).toBe(17);
     expect(solid(diamond.svg)).toBe(17);
+    expect(circle.svg.match(/fill-rule="evenodd"/g)).toHaveLength(1);
   });
 });

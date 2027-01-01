@@ -1,3 +1,4 @@
+import { CircleHelp, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { HELP, type HelpId } from "../help/content";
 import { EDGE, isSheetViewport, placePopover } from "../help/position";
@@ -27,16 +28,32 @@ export function HelpTip({ topic }: { topic: HelpId }) {
     if (!trigger || !panel) {
       return;
     }
-    const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
-    panel.toggleAttribute("data-sheet", isSheetViewport(viewport.width));
+    const vv = window.visualViewport;
+    const offsetTop = vv?.offsetTop ?? 0;
+    const offsetLeft = vv?.offsetLeft ?? 0;
+    const width = vv?.width ?? document.documentElement.clientWidth;
+    const height = vv?.height ?? window.innerHeight;
+    const sheet = isSheetViewport(width);
+    const rect = trigger.getBoundingClientRect();
+    const anchor = {
+      top: rect.top - offsetTop,
+      bottom: rect.bottom - offsetTop,
+      left: rect.left - offsetLeft,
+      right: rect.right - offsetLeft,
+    };
+    const dock = sheet ? document.querySelector<HTMLElement>(".dock.visible") : null;
+    const dockInset = dock ? Math.min(dock.getBoundingClientRect().height, height * 0.35) : 0;
+    const viewport = { width, height: Math.max(120, height - dockInset) };
+    panel.toggleAttribute("data-sheet", sheet);
     panel.style.maxHeight = "";
+    panel.style.width = `${Math.min(320, Math.max(120, width - EDGE * 2))}px`;
     const { top, left, maxHeight } = placePopover(
-      trigger.getBoundingClientRect(),
+      anchor,
       { width: panel.offsetWidth, height: panel.offsetHeight },
       viewport,
     );
-    panel.style.top = `${Math.max(EDGE, top)}px`;
-    panel.style.left = `${left}px`;
+    panel.style.top = `${Math.max(EDGE, top) + offsetTop}px`;
+    panel.style.left = `${left + offsetLeft}px`;
     panel.style.maxHeight = maxHeight === undefined ? "" : `${maxHeight}px`;
     panel.setAttribute("data-placed", "");
   }, []);
@@ -73,11 +90,15 @@ export function HelpTip({ topic }: { topic: HelpId }) {
     document.addEventListener("keydown", handleKey);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
     return () => {
       document.removeEventListener("focusin", handleFocus);
       document.removeEventListener("keydown", handleKey);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [open, close, place]);
 
@@ -93,7 +114,7 @@ export function HelpTip({ topic }: { topic: HelpId }) {
         popoverTarget={supportsPopover ? panelId : undefined}
         onClick={supportsPopover ? undefined : () => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">?</span>
+        <CircleHelp size={16} aria-hidden="true" />
       </button>
       <div
         ref={panelRef}
@@ -105,7 +126,19 @@ export function HelpTip({ topic }: { topic: HelpId }) {
         aria-label={`${name} help`}
         onToggle={(event) => setOpen(event.newState === "open")}
       >
+        <p className="help-title" aria-hidden="true">{name}</p>
         <p>{body}</p>
+        <button
+          className="help-close"
+          type="button"
+          aria-label="Close help"
+          onClick={() => {
+            triggerRef.current?.focus();
+            close();
+          }}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
       </div>
     </>
   );

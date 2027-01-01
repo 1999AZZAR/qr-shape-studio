@@ -1,8 +1,12 @@
-import { Download, FileCode2, ImagePlus, Shuffle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Download, FileCode2, ImagePlus, Shuffle, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactElement } from "react";
 import { ColorField } from "./components/ColorField";
 import { FieldHead, GroupHead } from "./components/FieldHead";
 import { HelpTip } from "./components/HelpTip";
+import { Section } from "./components/Section";
+import { Segmented } from "./components/Segmented";
+import { DotSample, EyeSample } from "./components/ShapeSample";
+import { UploadField } from "./components/UploadField";
 import { NumberField } from "./components/NumberField";
 import { SizeField } from "./components/SizeField";
 import { SliderField } from "./components/SliderField";
@@ -17,7 +21,15 @@ import {
 import { customPathError, viewBoxError } from "./core/qr/validator";
 import { downloadBlob, svgBlob, svgToPngBlob } from "./core/export/png";
 import { generateFluidQRCode, type FluidEyeStyle } from "./core/qr/fluid";
-import { wrapPoster, type PosterTemplate } from "./core/poster";
+import { wrapPoster, type PosterField, type PosterTemplate } from "./core/poster";
+import { scanAdvice, type FixKind, type Variant } from "./app/advice";
+import { COLOR_PRESETS } from "./app/presets";
+import classicThumb from "./assets/thumbs/classic.webp";
+import fluidThumb from "./assets/thumbs/fluid.webp";
+import pixelThumb from "./assets/thumbs/pixel.webp";
+import halftoneThumb from "./assets/thumbs/halftone.webp";
+import doodleThumb from "./assets/thumbs/doodle.webp";
+import iconsThumb from "./assets/thumbs/icons.webp";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
 import { writable } from "./core/doodle/engine/index.js";
@@ -36,44 +48,74 @@ import { useAnnouncement } from "./hooks/useAnnouncement";
 import { useNumberInput } from "./hooks/useNumberInput";
 import { useScanGate } from "./hooks/useScanGate";
 
-type Variant = "classic" | "fluid" | "pixel" | "halftone" | "doodle" | "icons";
 type PaintMode = "solid" | "linear" | "radial";
 
-const VARIANTS: Array<{ value: Variant; label: string; detail: string }> = [
-  { value: "classic", label: "Classic", detail: "Shapes & logo" },
-  { value: "fluid", label: "Fluid", detail: "Connected modules" },
-  { value: "pixel", label: "Pixel Art", detail: "Image in code" },
-  { value: "halftone", label: "Halftone", detail: "Photo texture" },
-  { value: "doodle", label: "Doodle", detail: "Hand-drawn" },
-  { value: "icons", label: "Icons", detail: "Flat colour" },
+const VARIANTS: Array<{ value: Variant; label: string; detail: string; thumb: string }> = [
+  { value: "classic", label: "Classic", detail: "Dot shapes, gradients and a centre logo.", thumb: classicThumb },
+  { value: "fluid", label: "Fluid", detail: "Connected modules with rounded joins.", thumb: fluidThumb },
+  { value: "pixel", label: "Pixel Art", detail: "Your image solved into the modules. Needs an image.", thumb: pixelThumb },
+  { value: "halftone", label: "Halftone", detail: "Your photo as texture. Needs an image.", thumb: halftoneThumb },
+  { value: "doodle", label: "Doodle", detail: "Hand-drawn marker page.", thumb: doodleThumb },
+  { value: "icons", label: "Icons", detail: "A grid of flat-colour icons.", thumb: iconsThumb },
 ];
 
 const ERROR_LEVELS: Array<{ value: ErrorCorrection; label: string; detail: string }> = [
-  { value: "L", label: "L", detail: "~7%" },
-  { value: "M", label: "M", detail: "~15%" },
-  { value: "Q", label: "Q", detail: "~25%" },
-  { value: "H", label: "H", detail: "~30%" },
+  { value: "L", label: "L", detail: "7%" },
+  { value: "M", label: "M", detail: "15%" },
+  { value: "Q", label: "Q", detail: "25%" },
+  { value: "H", label: "H", detail: "30%" },
 ];
 
-const DOT_SHAPES: Array<{ value: DotShape; label: string }> = [
-  { value: "square", label: "Square" },
-  { value: "rounded", label: "Rounded" },
-  { value: "circle", label: "Circle" },
-  { value: "diamond", label: "Diamond" },
-  { value: "custom", label: "Custom" },
+const DOT_SHAPES: Array<{ value: DotShape; label: string; graphic: ReactElement }> = [
+  ...(["square", "rounded", "circle", "diamond"] as const).map((value) => ({
+    value,
+    label: value[0].toUpperCase() + value.slice(1),
+    graphic: <DotSample shape={value} />,
+  })),
+  {
+    value: "custom",
+    label: "Custom",
+    graphic: (
+      <svg className="sample" viewBox="0 0 3 3" aria-hidden="true">
+        <path d="M.5 .2 1.5 .9 2.5 .2 2.1 1.5 2.5 2.8 1.5 2.1 .5 2.8 .9 1.5Z" />
+      </svg>
+    ),
+  },
 ];
 
-const EYE_STYLES: Array<{ value: FluidEyeStyle; label: string }> = [
-  { value: "rounded", label: "Rounded" },
-  { value: "circle", label: "Circle" },
-  { value: "square", label: "Square" },
+const EYE_SHAPES = (["square", "rounded", "circle", "diamond"] as const).map((value) => ({
+  value: value as DotShape,
+  label: value[0].toUpperCase() + value.slice(1),
+  graphic: <EyeSample shape={value} />,
+}));
+
+const EYE_STYLES: Array<{ value: FluidEyeStyle; label: string; graphic: ReactElement }> = (
+  ["rounded", "circle", "square"] as const
+).map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1), graphic: <EyeSample shape={value} /> }));
+
+type Frame = PosterTemplate | "none";
+
+const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+const frameIcon = (width: number, height: number, code: [number, number, number], lines: number[][], disc = false) => (
+  <svg className="frame-sample" viewBox="0 0 40 36" aria-hidden="true">
+    <rect className="page" x={(40 - width) / 2} y={(36 - height) / 2} width={width} height={height} />
+    {disc ? <circle className="disc" cx="20" cy={code[1] + code[2] / 2} r={code[2] * 0.75} /> : null}
+    <rect x={code[0]} y={code[1]} width={code[2]} height={code[2]} />
+    {lines.map(([x, y, length]) => (
+      <rect key={y} x={x} y={y} width={length} height="2" />
+    ))}
+  </svg>
+);
+
+const FRAMES: Array<{ value: Frame; label: string; graphic: ReactElement }> = [
+  { value: "none", label: "None", graphic: frameIcon(30, 30, [10, 8, 20], []) },
+  { value: "stack", label: "Portrait", graphic: frameIcon(24, 34, [13, 8, 14], [[13, 4, 14], [11, 27, 18]]) },
+  { value: "wide", label: "Landscape", graphic: frameIcon(38, 24, [4, 11, 14], [[22, 13, 14], [22, 18, 10]]) },
+  { value: "circle", label: "Badge", graphic: frameIcon(26, 34, [15, 6, 10], [[13, 24, 14], [15, 28, 10]], true) },
 ];
 
-const POSTER_TEMPLATES: Array<{ value: PosterTemplate; label: string; detail: string }> = [
-  { value: "stack", label: "Stack", detail: "Portrait" },
-  { value: "wide", label: "Wide", detail: "Landscape" },
-  { value: "circle", label: "Circle", detail: "Badge" },
-];
+const POSTER_FIELD_NAMES: Record<PosterField, string> = { title: "headline", subtitle: "subtitle", footer: "call to action" };
 
 const PIXEL_DETAILS: Array<{ value: PixelDetail; label: string; detail: string }> = [
   { value: "low", label: "Low", detail: "37×37" },
@@ -81,11 +123,16 @@ const PIXEL_DETAILS: Array<{ value: PixelDetail; label: string; detail: string }
   { value: "high", label: "High", detail: "69×69" },
 ];
 
-const PAINT_MODES: Array<{ value: PaintMode; label: string; detail: string }> = [
-  { value: "solid", label: "Solid", detail: "Flat" },
-  { value: "linear", label: "Linear", detail: "Gradient" },
-  { value: "radial", label: "Radial", detail: "Gradient" },
+const PAINT_MODES: Array<{ value: PaintMode; label: string }> = [
+  { value: "solid", label: "Solid" },
+  { value: "linear", label: "Linear" },
+  { value: "radial", label: "Radial" },
 ];
+
+const SIZE_PRESETS = [512, 1024, 2048].map((value) => ({ value, label: String(value) }));
+
+const CHANGED_NOTE = "The design changed";
+const DRAWING_STOPPED = "Drawing stopped. Press Shuffle to try again.";
 
 const CUSTOM_PRESET = {
   path: "M0.5 0 L1 0.5 L0.5 1 L0 0.5 Z",
@@ -96,6 +143,8 @@ const MAX_LOGO_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 interface OutputView {
+  /** False while the artwork on screen was made from older inputs than the ones in the form. */
+  current: boolean;
   svg: string;
   scanSvg: string;
   scanModules: number;
@@ -105,14 +154,69 @@ interface OutputView {
   height: number;
 }
 
-function parseSvgSize(svg: string, fallback: number): { width: number; height: number } {
-  const root = svg.match(/<svg\b[^>]*>/)?.[0] ?? "";
-  const width = Number(root.match(/\bwidth="([\d.]+)"/)?.[1]);
-  const height = Number(root.match(/\bheight="([\d.]+)"/)?.[1]);
-  return {
-    width: Number.isFinite(width) && width > 0 ? Math.round(width) : fallback,
-    height: Number.isFinite(height) && height > 0 ? Math.round(height) : fallback,
+/** Data URLs must decode as images before they replace the current asset. */
+async function readImage(file: File): Promise<string> {
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return url;
+}
+
+interface Asset {
+  src: string;
+  name: string;
+  error: string | null;
+  reading: boolean;
+}
+
+const NO_ASSET: Asset = { src: "", name: "", error: null, reading: false };
+
+function useImageAsset(maxBytes: number, onAccept?: () => void) {
+  const [asset, setAsset] = useState<Asset>(NO_ASSET);
+  const job = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const load = async (file: File | undefined) => {
+    if (!file) {
+      return;
+    }
+    const mine = ++job.current;
+    const fail = (error: string) => setAsset((previous) => ({ ...previous, error, reading: false }));
+    if (!file.type.startsWith("image/")) {
+      fail("That file is not an image. Choose another.");
+      return;
+    }
+    if (file.size > maxBytes) {
+      fail(`That file is over ${maxBytes / 1024 / 1024} MB. Choose a smaller one.`);
+      return;
+    }
+    setAsset((previous) => ({ ...previous, error: null, reading: true }));
+    try {
+      const src = await readImage(file);
+      if (job.current === mine) {
+        setAsset({ src, name: file.name, error: null, reading: false });
+        onAccept?.();
+      }
+    } catch {
+      if (job.current === mine) {
+        fail("That image could not be read. Choose another.");
+      }
+    }
   };
+
+  const remove = () => {
+    job.current += 1;
+    setAsset(NO_ASSET);
+    inputRef.current?.focus();
+  };
+
+  return { ...asset, inputRef, load, remove };
 }
 
 function friendlyError(message: string): string {
@@ -178,10 +282,8 @@ export function App() {
   const [posterTitle, setPosterTitle] = useState("Scan me");
   const [posterSubtitle, setPosterSubtitle] = useState("");
   const [posterFooter, setPosterFooter] = useState("Point your camera");
-  const [posterBackground, setPosterBackground] = useState("#ffd22e");
-  const [posterAccent, setPosterAccent] = useState("#111827");
-  const [logoSrc, setLogoSrc] = useState("");
-  const [logoName, setLogoName] = useState("");
+  const [posterBackground, setPosterBackground] = useState("#f6f3ec");
+  const [posterAccent, setPosterAccent] = useState("#1c1a17");
   const [logoSizeRatio, setLogoSizeRatio] = useState(20);
   const [logoPaddingRatio, setLogoPaddingRatio] = useState(28);
   const [logoBackgroundColor, setLogoBackgroundColor] = useState("#FFFFFF");
@@ -190,8 +292,6 @@ export function App() {
   const [ink, setInk] = useState<string>(ART_INKS[0].value);
   const [iconFill, setIconFill] = useState("#ffd65c");
   const [shuffleNonce, setShuffleNonce] = useState(0);
-  const [imageSrc, setImageSrc] = useState("");
-  const [imageName, setImageName] = useState("");
   const [pixelDetail, setPixelDetail] = useState<PixelDetail>("medium");
   const [halftoneStrength, setHalftoneStrength] = useState(80);
   const [imageContrast, setImageContrast] = useState(50);
@@ -202,23 +302,55 @@ export function App() {
   const [artAttempt, setArtAttempt] = useState(0);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
-  const [classicOutput, setClassicOutput] = useState<{ svg: string; modules: number; text: string } | null>(null);
-  const [fluidOutput, setFluidOutput] = useState<{ svg: string; modules: number; text: string } | null>(null);
-  const [pixelArt, setPixelArt] = useState<QArtResult | null>(null);
-  const [halftoneArt, setHalftoneArt] = useState<HalftoneResult | null>(null);
-  const [artResult, setArtResult] = useState<GeneratedArt | null>(null);
+  // Each result remembers the inputs that produced it; only a match with the live inputs may be downloaded.
+  const [classicOutput, setClassicOutput] = useState<{ svg: string; modules: number; text: string; source: object } | null>(
+    null,
+  );
+  const [fluidOutput, setFluidOutput] = useState<{ svg: string; modules: number; text: string; source: object } | null>(
+    null,
+  );
+  const [pixelArt, setPixelArt] = useState<(QArtResult & { key: string }) | null>(null);
+  const [halftoneArt, setHalftoneArt] = useState<(HalftoneResult & { key: string }) | null>(null);
+  const [artResult, setArtResult] = useState<(GeneratedArt & { key: string }) | null>(null);
   const [artGenerating, setArtGenerating] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [logoError, setLogoError] = useState<string | null>(null);
-  const [imageError, setImageError] = useState<string | null>(null);
+  const logoAsset = useImageAsset(MAX_LOGO_BYTES, () => setErrorCorrection("H"));
+  const imageAsset = useImageAsset(MAX_IMAGE_BYTES);
+  const { src: logoSrc } = logoAsset;
+  const { src: imageSrc } = imageAsset;
+  const imageInputRef = imageAsset.inputRef;
+  const [invalidHex, setInvalidHex] = useState<ReadonlySet<string>>(new Set());
+  const reportHex = useCallback((id: string, invalid: boolean) => {
+    setInvalidHex((previous) => {
+      if (previous.has(id) === invalid) {
+        return previous;
+      }
+      const next = new Set(previous);
+      if (invalid) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ image: true, style: true });
+  const toggleSection = useCallback((id: string, open: boolean) => {
+    setOpenSections((previous) => (Boolean(previous[id]) === open ? previous : { ...previous, [id]: open }));
+  }, []);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [dockVisible, setDockVisible] = useState(false);
+  const matRef = useRef<HTMLDivElement>(null);
+  const pendingDockFocusRef = useRef<"svg" | "png" | null>(null);
+  const previewSvgRef = useRef<HTMLButtonElement>(null);
+  const previewPngRef = useRef<HTMLButtonElement>(null);
   const imageJobRef = useRef(0);
   const artControllerRef = useRef<AbortController | null>(null);
   const artCacheRef = useRef<
     Partial<Record<"doodle" | "icons", { key: string; result: GeneratedArt }>>
   >({});
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const logoInputRef = useRef<HTMLInputElement>(null);
   const shuffleRef = useRef<HTMLButtonElement>(null);
   const previewHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -313,6 +445,7 @@ export function App() {
         finderShape,
         color: foreground,
         finderColor: effectiveFinderColor,
+        eyesMatchForeground,
         custom:
           shape === "custom"
             ? {
@@ -345,6 +478,7 @@ export function App() {
       customViewBox,
       errorCorrection,
       effectiveFinderColor,
+      eyesMatchForeground,
       finderShape,
       foreground,
       gradient,
@@ -369,6 +503,7 @@ export function App() {
         color: foreground,
         finderColor: effectiveFinderColor,
         gradient,
+        eyesMatchForeground,
       },
       export: {
         background,
@@ -382,6 +517,7 @@ export function App() {
       background,
       effectiveFinderColor,
       errorCorrection,
+      eyesMatchForeground,
       fluidEyeStyle,
       fluidRadius,
       foreground,
@@ -391,51 +527,6 @@ export function App() {
       size,
     ],
   );
-
-  const handleLogoUpload = (file: File | undefined) => {
-    if (!file) {
-      return;
-    }
-    if (!file.type.startsWith("image/")) {
-      setLogoError("Logo file must be an image");
-      return;
-    }
-    if (file.size > MAX_LOGO_BYTES) {
-      setLogoError("Logo image must be 1 MB or smaller");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setLogoSrc(String(reader.result));
-      setLogoName(file.name);
-      setLogoError(null);
-      setErrorCorrection("H");
-    };
-    reader.onerror = () => setLogoError("Unable to read logo image");
-    reader.readAsDataURL(file);
-  };
-
-  const handleImageUpload = (file: File | undefined) => {
-    if (!file) {
-      return;
-    }
-    if (!file.type.startsWith("image/")) {
-      setImageError("File must be an image");
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setImageError("Image must be 4 MB or smaller");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImageSrc(String(reader.result));
-      setImageName(file.name);
-      setImageError(null);
-    };
-    reader.onerror = () => setImageError("Unable to read image");
-    reader.readAsDataURL(file);
-  };
 
   useEffect(() => {
     if (variant !== "classic") {
@@ -448,7 +539,7 @@ export function App() {
         if (cancelled) {
           return;
         }
-        setClassicOutput({ svg: result.svg, modules: result.modules, text: qrConfig.data });
+        setClassicOutput({ svg: result.svg, modules: result.modules, text: qrConfig.data, source: qrConfig });
       })
       .catch((unknownError: unknown) => {
         if (cancelled) {
@@ -473,7 +564,7 @@ export function App() {
         if (cancelled) {
           return;
         }
-        setFluidOutput({ svg: result.svg, modules: result.modules, text: fluidConfig.data });
+        setFluidOutput({ svg: result.svg, modules: result.modules, text: fluidConfig.data, source: fluidConfig });
       })
       .catch((unknownError: unknown) => {
         if (cancelled) {
@@ -486,6 +577,18 @@ export function App() {
       cancelled = true;
     };
   }, [variant, fluidConfig]);
+
+  const pixelKey = useMemo(
+    () => JSON.stringify([normalizedData, imageSrc.length, imageAsset.name, pixelDetail, imageContrast, imageInvert]),
+    [normalizedData, imageSrc, imageAsset.name, pixelDetail, imageContrast, imageInvert],
+  );
+  const halftoneKey = useMemo(
+    () => JSON.stringify([normalizedData, imageSrc.length, imageAsset.name, halftoneStrength, imageContrast, imageInvert]),
+    [normalizedData, imageSrc, imageAsset.name, halftoneStrength, imageContrast, imageInvert],
+  );
+  // The image itself is part of the identity, so a same-named, same-sized replacement must not match.
+  const pixelSource = useRef("");
+  const halftoneSource = useRef("");
 
   useEffect(() => {
     if (variant !== "pixel") {
@@ -523,7 +626,8 @@ export function App() {
         if (cancelled || imageJobRef.current !== job) {
           return;
         }
-        setPixelArt(result);
+        pixelSource.current = imageSrc;
+        setPixelArt({ ...result, key: pixelKey });
         setError(null);
       } catch (unknownError: unknown) {
         if (cancelled || imageJobRef.current !== job) {
@@ -541,7 +645,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [variant, normalizedData, imageSrc, pixelDetail, imageContrast, imageInvert]);
+  }, [variant, normalizedData, imageSrc, pixelDetail, imageContrast, imageInvert, pixelKey]);
 
   useEffect(() => {
     if (variant !== "halftone") {
@@ -580,7 +684,8 @@ export function App() {
         if (cancelled || imageJobRef.current !== job) {
           return;
         }
-        setHalftoneArt(result);
+        halftoneSource.current = imageSrc;
+        setHalftoneArt({ ...result, key: halftoneKey });
         setError(null);
       } catch (unknownError: unknown) {
         if (cancelled || imageJobRef.current !== job) {
@@ -600,7 +705,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [variant, normalizedData, imageSrc, halftoneStrength, imageContrast, imageInvert]);
+  }, [variant, normalizedData, imageSrc, halftoneStrength, imageContrast, imageInvert, halftoneKey]);
 
   useEffect(() => {
     if (variant !== "doodle" && variant !== "icons") {
@@ -613,10 +718,10 @@ export function App() {
       setError("Enter a link or some text to generate a QR code.");
       return;
     }
-    const key = `${normalizedData}\u0000${debouncedMessage}\u0000${shuffleNonce}`;
+    const key = `${variant}\u0000${normalizedData}\u0000${debouncedMessage}\u0000${shuffleNonce}`;
     const cached = artCacheRef.current[variant];
     if (cached && cached.key === key) {
-      setArtResult(cached.result);
+      setArtResult({ ...cached.result, key });
       setArtGenerating(false);
       setArtAttempt(0);
       setError(null);
@@ -644,7 +749,7 @@ export function App() {
           return;
         }
         artCacheRef.current[variant] = { key, result };
-        setArtResult(result);
+        setArtResult({ ...result, key });
         setArtGenerating(false);
         setArtAttempt(0);
         setError(null);
@@ -656,7 +761,7 @@ export function App() {
         if (controller.signal.aborted) {
           setArtGenerating(false);
           setArtAttempt(0);
-          setError("Drawing cancelled. Press Shuffle to retry.");
+          setError(DRAWING_STOPPED);
           return;
         }
         setArtResult(null);
@@ -691,96 +796,95 @@ export function App() {
     [halftoneArt, foreground, imageBackground, size],
   );
 
+  const contentSynced = debouncedData === data && debouncedMessage === message;
+  const artKey = `${variant}\u0000${normalizedData}\u0000${debouncedMessage}\u0000${shuffleNonce}`;
+  const square = { width: size, height: size };
+
   const baseOutput: OutputView | null = (() => {
     switch (variant) {
       case "classic":
-        return classicOutput
+      case "fluid": {
+        const result = variant === "classic" ? classicOutput : fluidOutput;
+        return result
           ? {
-              svg: classicOutput.svg,
-              scanSvg: classicOutput.svg,
-              scanModules: classicOutput.modules + margin * 2,
-              displayModules: classicOutput.modules,
-              text: classicOutput.text,
-              width: size,
-              height: size,
+              ...square,
+              current: result.source === (variant === "classic" ? qrConfig : fluidConfig),
+              svg: result.svg,
+              scanSvg: result.svg,
+              scanModules: result.modules + margin * 2,
+              displayModules: result.modules,
+              text: result.text,
             }
           : null;
-      case "fluid":
-        return fluidOutput
-          ? {
-              svg: fluidOutput.svg,
-              scanSvg: fluidOutput.svg,
-              scanModules: fluidOutput.modules + margin * 2,
-              displayModules: fluidOutput.modules,
-              text: fluidOutput.text,
-              width: size,
-              height: size,
-            }
-          : null;
+      }
       case "pixel":
         return pixelArt && pixelSvg && pixelArt.text === normalizedData
           ? {
+              ...square,
+              current: pixelArt.key === pixelKey && pixelSource.current === imageSrc,
               svg: pixelSvg,
               scanSvg: pixelSvg,
               scanModules: pixelArt.matrix.length + 8,
               displayModules: pixelArt.matrix.length,
               text: pixelArt.text,
-              width: size,
-              height: size,
             }
           : null;
       case "halftone":
         return halftoneArt && halftoneSvg && halftoneArt.text === normalizedData
           ? {
+              ...square,
+              current: halftoneArt.key === halftoneKey && halftoneSource.current === imageSrc,
               svg: halftoneSvg,
               scanSvg: halftoneSvg,
               scanModules: halftoneArt.totalModules,
               displayModules: halftoneArt.moduleCount,
               text: halftoneArt.text,
-              width: size,
-              height: size,
             }
           : null;
       case "doodle":
       case "icons":
         return artResult && artResult.look === variant && artSvg
           ? {
+              ...square,
+              current: artResult.key === artKey,
               svg: artSvg,
               scanSvg: artSvg,
               scanModules: artResult.modules,
               displayModules: artResult.art.size,
               text: artResult.text,
-              width: size,
-              height: size,
             }
           : null;
     }
   })();
 
-  const output: OutputView | null = (() => {
-    if (!baseOutput || !posterEnabled) {
-      return baseOutput;
-    }
-    const wrapped = wrapPoster({
-      innerSvg: baseOutput.svg,
-      innerModules: baseOutput.scanModules,
-      width: size,
-      template: posterTemplate,
-      title: posterTitle,
-      subtitle: posterSubtitle.trim(),
-      footer: posterFooter,
-      background: posterBackground,
-      accent: posterAccent,
-    });
-    return {
-      ...baseOutput,
-      svg: wrapped.svg,
-      scanSvg: wrapped.svg,
-      scanModules: wrapped.scanModules,
-      width: wrapped.width,
-      height: wrapped.height,
-    };
-  })();
+  const poster =
+    baseOutput && posterEnabled
+      ? wrapPoster({
+          innerSvg: baseOutput.svg,
+          innerModules: baseOutput.scanModules,
+          width: size,
+          template: posterTemplate,
+          title: posterTitle,
+          subtitle: posterSubtitle,
+          footer: posterFooter,
+          background: posterBackground,
+          accent: posterAccent,
+        })
+      : null;
+  const output: OutputView | null =
+    baseOutput && poster
+      ? {
+          ...baseOutput,
+          svg: poster.svg,
+          scanSvg: poster.svg,
+          scanModules: poster.scanModules,
+          width: poster.width,
+          height: poster.height,
+        }
+      : baseOutput;
+  const posterFields = Object.entries(poster?.fit ?? {}) as Array<[PosterField, string]>;
+  const overflowField = posterFields.find(([, status]) => status === "overflow")?.[0];
+  const reducedFields = posterFields.filter(([, status]) => status === "reduced").map(([field]) => POSTER_FIELD_NAMES[field]);
 
   const drawing =
     variant === "doodle" || variant === "icons"
@@ -796,90 +900,57 @@ export function App() {
     Boolean(output) && !drawing && !error,
   );
 
-  const warnings = useMemo(() => {
-    const list: string[] = [];
-    const isArt = variant === "doodle" || variant === "icons";
-    const usesGradient = (variant === "classic" || variant === "fluid") && Boolean(gradient);
-    const colors = usesGradient
-      ? [gradient?.from ?? foreground, gradient?.to ?? gradientEnd, effectiveFinderColor]
-      : variant === "classic" || variant === "fluid"
-        ? [foreground, effectiveFinderColor]
-        : isArt
-          ? [ink]
-          : [foreground];
-    const bg =
-      isArt
-        ? "#ffffff"
-        : variant === "classic" || variant === "fluid"
-          ? backgroundMode === "colored"
-            ? backgroundColor
-            : "#ffffff"
-          : imageBackground;
-    const note = contrastWarning(colors, bg);
-    if (note) {
-      list.push(note);
-    }
-    if ((variant === "classic" || variant === "fluid") && margin < 4) {
-      list.push("Quiet zone is below 4 modules. Use at least 4 for reliable scanning.");
-    }
-    if ((variant === "classic" || variant === "fluid") && backgroundMode === "none") {
-      list.push("Transparent background is scan-checked on white. Keep it on a light surface.");
-    }
-    if (variant === "classic" && logoSrc && errorCorrection !== "H") {
-      list.push("Logo with error correction below H may fail on some phones.");
-    }
-    if (variant === "icons" && contrastRatio(ink, iconFill) < 3) {
-      list.push("Icon fill is too close to the ink colour; choose a lighter fill.");
-    }
-    if (posterEnabled && contrastRatio(posterAccent, posterBackground) < 4.5) {
-      list.push("Poster text has low contrast against the poster background.");
-    }
-    return list;
-  }, [
-    backgroundMode,
-    backgroundColor,
-    effectiveFinderColor,
-    errorCorrection,
-    foreground,
-    gradient,
-    gradientEnd,
-    iconFill,
-    imageBackground,
-    ink,
-    logoSrc,
-    margin,
-    posterAccent,
-    posterBackground,
-    posterEnabled,
+  const usesModules = variant === "classic" || variant === "fluid";
+  const isArt = variant === "doodle" || variant === "icons";
+  const codeColors = usesModules
+    ? gradient
+      ? [gradient.from, gradient.to, effectiveFinderColor]
+      : [foreground, effectiveFinderColor]
+    : [isArt ? ink : foreground];
+  const codeBackground = isArt || (usesModules && backgroundMode === "none") ? "#ffffff" : backgroundColor;
+  const contrast = Math.min(...codeColors.map((color) => contrastRatio(color, codeBackground)));
+  const contrastNote = contrastWarning(codeColors, codeBackground);
+  const posterContrastLow = posterEnabled && contrastRatio(posterAccent, posterBackground) < 4.5;
+  const advice = scanAdvice({
     variant,
-  ]);
+    contrastNote,
+    ink,
+    iconFill,
+    posterContrastLow,
+    margin,
+    hasLogo: Boolean(logoSrc),
+    logoSizeRatio,
+    errorCorrection,
+    shape,
+    finderShape,
+  });
+
+  const warnings = [
+    contrastNote,
+    usesModules && margin < 4 ? "Quiet zone is below 4 modules. Use at least 4 for reliable scanning." : null,
+    usesModules && backgroundMode === "none"
+      ? "Transparent background is scan-checked on white. Keep it on a light surface."
+      : null,
+    variant === "classic" && logoSrc && errorCorrection !== "H"
+      ? "Logo with error correction below H may fail on some phones."
+      : null,
+    variant === "icons" && contrastRatio(ink, iconFill) < 3
+      ? "Icon fill is too close to the ink colour; choose a lighter fill."
+      : null,
+    posterContrastLow ? "Poster text has low contrast against the poster background." : null,
+    reducedFields.length ? `Poster ${reducedFields.join(" and ")} made smaller to fit.` : null,
+  ].filter((warning): warning is string => Boolean(warning));
 
   const messageTrimmed = message.trim().replace(/ +/g, " ");
   const messageNote =
     messageTrimmed && writable(messageTrimmed) !== messageTrimmed ? "Skipped what the pen can’t write." : "";
   const messagePlaceholder = defaultMessage(normalizeQRText(data), variant === "icons" ? "icons" : "doodle");
-  const missingImage = (variant === "pixel" || variant === "halftone") && !imageSrc && !error;
+  const needsImage = variant === "pixel" || variant === "halftone";
+  const missingImage = needsImage && !imageSrc && !error;
   const exportSlug = (hostOf(normalizedData) || "code").replace(/[^a-z0-9.-]/gi, "").toLowerCase() || "code";
   const exportName = `qr-${variant}${posterEnabled ? "-poster" : ""}-${exportSlug}`;
-  const scanFailAdvice =
-    variant === "classic"
-      ? "choose Square or Rounded dots and Square eyes, or adjust colours, logo, margin or contrast."
-      : variant === "fluid"
-      ? "adjust colours, margin or contrast."
-      : variant === "pixel"
-        ? "try higher contrast, another image or a darker foreground."
-        : variant === "halftone"
-          ? "try lower Photo strength, higher contrast or another image."
-          : "try another ink, a lighter fill or press Shuffle.";
-
-  const resetsShapes =
-    variant === "classic" && scanStatus === "fail" && (shape !== "rounded" || finderShape !== "square");
 
   const resetColors = () => {
-    if (resetsShapes) {
-      setShape("rounded");
-      setFinderShape("square");
-    }
     setColorResetSignal((signal) => signal + 1);
     setPaintMode("solid");
     setGradientEnd("#104f91");
@@ -891,100 +962,270 @@ export function App() {
     setBackgroundColor("#F8FAFC");
     setInk("#000000");
     setIconFill("#ffd65c");
-    setPosterBackground("#ffd22e");
-    setPosterAccent("#111827");
-    setError(null);
   };
 
+  const fixes: Record<FixKind, () => void> = {
+    colors: resetColors,
+    "poster-colors": () => {
+      setColorResetSignal((signal) => signal + 1);
+      setPosterBackground("#f6f3ec");
+      setPosterAccent("#1c1a17");
+    },
+    margin: () => marginField.reset(),
+    ecc: () => setErrorCorrection("H"),
+    "logo-size": () => setLogoSizeRatio(20),
+    shapes: () => {
+      setShape("rounded");
+      setFinderShape("square");
+    },
+  };
+
+  const hexError = "Enter a colour like #1a2b3c.";
   const fieldError = (() => {
-    const usesShapes = variant === "classic" || variant === "fluid";
-    const candidates: Array<[string, string | null]> = [
-      ["Size", sizeError],
-      ["Margin", usesShapes ? marginField.error : null],
-      ["Gradient angle", usesShapes && paintMode === "linear" ? angleField.error : null],
-      ["Custom SVG path", variant === "classic" && shape === "custom" ? pathFieldError : null],
-      ["ViewBox", variant === "classic" && shape === "custom" ? viewBoxFieldError : null],
+    const candidates: Array<[string, string, string | null, string]> = [
+      ["Export width", "output", sizeError, "size"],
+      ["Margin", "output", usesModules ? marginField.error : null, "margin"],
+      ["Gradient angle", "colour", usesModules && paintMode === "linear" ? angleField.error : null, "gradient-angle"],
+      ["Custom SVG path", "style", variant === "classic" && shape === "custom" ? pathFieldError : null, "custom-path"],
+      ["ViewBox", "style", variant === "classic" && shape === "custom" ? viewBoxFieldError : null, "custom-viewbox"],
+      ...[...invalidHex].map((id): [string, string, string, string] =>
+        id.startsWith("poster-")
+          ? ["poster colour", "frame", hexError, id]
+          : id === "logo-background"
+            ? ["logo plate colour", "logo", hexError, id]
+            : ["colour", "colour", hexError, id],
+      ),
     ];
-    const found = candidates.find(([, message]) => message);
-    return found ? { label: found[0], message: found[1] as string } : null;
+    const found = candidates.find(([, , message]) => message);
+    return found
+      ? { label: found[0], section: found[1], message: found[2] as string, focusId: found[3] }
+      : null;
   })();
+  const problemSection = fieldError?.section ?? (overflowField ? "frame" : null);
+  useEffect(() => {
+    if (problemSection) {
+      toggleSection(problemSection, true);
+    }
+  }, [problemSection, toggleSection]);
   const missingImageMessage = `Upload an image to build ${variant === "pixel" ? "Pixel Art" : "Photo Halftone"}`;
+  const readingFile = (variant === "classic" && logoAsset.reading) || (needsImage && imageAsset.reading);
+  // Typed content is debounced and generation is asynchronous, so older artwork can still be on screen.
+  const stale = Boolean(output) && (!output?.current || !contentSynced);
 
   const exportBlockReason = fieldError
-    ? `Export is blocked: fix the ${fieldError.label} field.`
-    : error
-      ? `Export is blocked: ${error}`
+    ? `Fix the ${fieldError.label} field to download.`
+    : readingFile
+      ? "Download unlocks when the file has loaded."
       : drawing
-        ? "Export unlocks when drawing finishes."
-        : !output
-          ? missingImage
-            ? `${missingImageMessage} before exporting.`
-            : "Export unlocks once there is a code."
-          : scanStatus === "fail"
-            ? "Export is blocked: the scan check failed."
-            : scanStatus !== "pass"
-              ? "Export unlocks when the scan check finishes."
-              : null;
-  const canExport = exportBlockReason === null;
+        ? "Download unlocks when drawing finishes."
+        : error
+          ? output
+            ? error
+            : "Download unlocks once there is a code."
+          : stale
+            ? "Updating the preview…"
+            : !output
+              ? missingImage
+                ? "Add an image to download."
+                : "Download unlocks once there is a code."
+              : overflowField
+                ? `Shorten the poster ${POSTER_FIELD_NAMES[overflowField]} to download.`
+                : scanStatus === "fail"
+                  ? "Fix the scan problem to download."
+                  : scanStatus !== "pass"
+                    ? "Download unlocks when the scan check finishes."
+                    : null;
+  // One frozen description of the file; both formats are made from it and nothing else.
+  const snapshot =
+    exportBlockReason === null && output
+      ? { svg: output.svg, width: output.width, height: output.height, name: exportName, text: output.text }
+      : null;
+  const canExport = snapshot !== null;
 
-  const latestSvgRef = useRef("");
-  latestSvgRef.current = output?.svg ?? "";
+  const latestRef = useRef<typeof snapshot>(null);
+  latestRef.current = snapshot;
+  // A note is about one design. "The design changed" is raised during a change, so it waits for that to settle first.
+  const noteSettled = useRef<string | null>(null);
   useEffect(() => {
-    setExportNote(null);
+    setCopied(false);
+    setExportNote((note) => (note?.startsWith(CHANGED_NOTE) ? note : null));
   }, [output?.svg]);
+  useEffect(() => {
+    if (!exportNote?.startsWith(CHANGED_NOTE)) {
+      noteSettled.current = null;
+    } else if (noteSettled.current === null) {
+      noteSettled.current = snapshot?.svg ?? null;
+    } else if (output?.svg !== noteSettled.current) {
+      setExportNote(null);
+    }
+  }, [exportNote, snapshot?.svg, output?.svg]);
 
   const handleSvgExport = () => {
-    if (!canExport || !output) {
+    if (!snapshot) {
       return;
     }
-    downloadBlob(svgBlob(output.svg), `${exportName}.svg`);
-    setExportNote("SVG downloaded.");
+    downloadBlob(svgBlob(snapshot.svg), `${snapshot.name}.svg`);
+    setExportNote(`SVG downloaded: ${snapshot.name}.svg`);
   };
 
   const handlePngExport = async () => {
-    if (!canExport || !output) {
+    if (!snapshot) {
       return;
     }
-    const exported = output.svg;
-    const { width, height } = parseSvgSize(exported, size);
-    let ok = true;
+    const unchanged = () => latestRef.current?.svg === snapshot.svg && latestRef.current.name === snapshot.name;
     try {
-      downloadBlob(await svgToPngBlob(exported, width, height), `${exportName}.png`);
-    } catch {
-      ok = false;
-    }
-    if (latestSvgRef.current === exported) {
-      setExportNote(ok ? "PNG downloaded." : "PNG export failed. Try a smaller size.");
+      const blob = await svgToPngBlob(snapshot.svg, snapshot.width, snapshot.height, undefined, snapshot.text);
+      if (!unchanged()) {
+        setExportNote(`${CHANGED_NOTE} while the PNG was being made. Download it again.`);
+        return;
+      }
+      downloadBlob(blob, `${snapshot.name}.png`);
+      setExportNote(`PNG downloaded: ${snapshot.name}.png`);
+    } catch (unknownError: unknown) {
+      const message = unknownError instanceof Error ? unknownError.message : "";
+      setExportNote(
+        message.includes("read at this size")
+          ? `PNG cannot be read at ${snapshot.width}×${snapshot.height} px. Increase Export width or simplify the design.`
+          : "PNG could not be created. Try a smaller width.",
+      );
     }
   };
 
-  const drawingLabel =
-    variant === "doodle" || variant === "icons"
-      ? artAttempt
-        ? `Drawing… attempt ${artAttempt} of ${ART_ROUNDS}`
-        : "Drawing…"
+  const drawingLabel = needsImage
+    ? "Processing image…"
+    : artAttempt
+      ? `Drawing… attempt ${artAttempt} of ${ART_ROUNDS}`
       : "Drawing…";
+  const stopped = error === DRAWING_STOPPED;
+  const checking = Boolean(output) && !drawing && !error && (stale || scanStatus === "checking");
+  const verdict: { tone: "pass" | "fail" | "checking"; label: string } = drawing
+    ? { tone: "checking", label: needsImage ? "Processing…" : "Drawing…" }
+    : fieldError
+      ? { tone: "fail", label: `Fix the ${fieldError.label} field` }
+      : stopped
+        ? { tone: "checking", label: "Drawing stopped" }
+        : error
+          ? { tone: "fail", label: output ? "Can’t update the code" : "No code yet" }
+          : missingImage
+            ? { tone: "checking", label: "Waiting for an image" }
+            : checking
+              ? { tone: "checking", label: "Checking scan…" }
+              : overflowField
+                ? { tone: "fail", label: "Poster text does not fit" }
+                : scanStatus === "pass"
+                  ? { tone: "pass", label: "Scan check passed" }
+                  : scanStatus === "fail"
+                    ? { tone: "fail", label: "Scan check failed" }
+                    : { tone: "checking", label: "Preparing…" };
+  const failed = !drawing && !stale && !error && Boolean(output) && scanStatus === "fail";
   const scanMessage = (() => {
-    const notes = warnings.map((warning) => ` Warning: ${warning}`).join("");
+    const notes = warnings.filter((warning) => warning !== advice.message).map((warning) => ` Warning: ${warning}`).join("");
+    if (overflowField) {
+      return `Poster ${POSTER_FIELD_NAMES[overflowField]} does not fit.${notes}`;
+    }
     if (scanStatus === "pass") {
       return `Scan passed.${notes}`;
     }
     if (scanStatus === "fail") {
-      return `Scan check failed: ${scanFailAdvice}${notes}`;
+      return `Scan check failed: ${advice.message}${notes}`;
     }
     // "Checking" is transient and stays silent.
     return scanStatus === "checking" ? null : "";
   })();
-  const uploadError = variant === "classic" ? logoError : variant === "pixel" || variant === "halftone" ? imageError : null;
+  const uploadError = variant === "classic" ? logoAsset.error : needsImage ? imageAsset.error : null;
   const statusMessage = fieldError
     ? `${fieldError.label}: ${fieldError.message}`
     : drawing
       ? `Drawing ${variant}${artAttempt ? `, attempt ${artAttempt} of ${ART_ROUNDS}` : ""}`
-      : error ?? (missingImage ? missingImageMessage : scanMessage);
+      : error ?? (missingImage ? missingImageMessage : stale ? null : scanMessage);
   // A lingering upload error must not silence later status changes.
   const liveMessage = useAnnouncement(
     uploadError ? [uploadError, statusMessage].filter(Boolean).join(". ") : statusMessage,
   );
+
+  const thumbnail = useMemo(
+    () => (output ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(output.svg)}` : ""),
+    [output?.svg],
+  );
+
+  useEffect(() => {
+    const mat = matRef.current;
+    if (!mat || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const next = entry.intersectionRatio < 0.35 && entry.boundingClientRect.top < 0;
+        if (!next) {
+          const dock = document.querySelector<HTMLElement>(".dock");
+          const active = document.activeElement;
+          if (dock && active && dock.contains(active)) {
+            pendingDockFocusRef.current = active.getAttribute("aria-label")?.includes("PNG") ? "png" : "svg";
+          }
+        }
+        setDockVisible(next);
+      },
+      { threshold: [0, 0.35, 1] },
+    );
+    observer.observe(mat);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (dockVisible) {
+      return;
+    }
+    const target = pendingDockFocusRef.current;
+    if (!target) {
+      return;
+    }
+    pendingDockFocusRef.current = null;
+    (target === "png" ? previewPngRef.current : previewSvgRef.current)?.focus();
+  }, [dockVisible]);
+
+  // The dock is fixed to the bottom edge; a field focused underneath it is scrolled clear.
+  const revealFocused = (event: FocusEvent) => {
+    const dock = document.querySelector<HTMLElement>(".dock.visible")?.getBoundingClientRect();
+    if (!dock?.height) {
+      return;
+    }
+    const covered = (event.target as HTMLElement).getBoundingClientRect().bottom - dock.top;
+    if (covered > 0) {
+      window.scrollBy({ top: covered + 12 });
+    }
+  };
+
+  const showPreviewTarget = () => {
+    previewHeadingRef.current?.focus({ preventScroll: true });
+    matRef.current?.scrollIntoView({ block: "center" });
+  };
+
+  const colorProps = { resetSignal: colorResetSignal, onInvalid: reportHex };
+  const sectionProps = (id: string) => ({
+    id,
+    open: Boolean(openSections[id]),
+    onToggle: (sectionId: string, open: boolean) => {
+      if (!open && sectionId === problemSection) {
+        return;
+      }
+      toggleSection(sectionId, open);
+    },
+    problem: problemSection === id,
+    locked: problemSection === id,
+  });
+  const transparent = backgroundMode === "none" && usesModules && !posterEnabled;
+  const outputSummary = [`${size} px`, usesModules ? `margin ${margin}` : null, usesModules ? `ECC ${errorCorrection}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  const applyPreset = (code: string, paper: string) => {
+    setColorResetSignal((signal) => signal + 1);
+    setForeground(code);
+    setFinderColor(code);
+    setEyesMatchForeground(true);
+    setPaintMode("solid");
+    setBackgroundMode("colored");
+    setBackgroundColor(paper);
+  };
 
   return (
     <div className="app-shell">
@@ -992,21 +1233,36 @@ export function App() {
         Skip to content field
       </a>
       <header className="topbar workspace">
-        <div>
-          <p className="eyebrow">Workspace / QR Generator</p>
-          <h1>QR Shape Studio</h1>
-        </div>
+        <h1>QR Shape Studio</h1>
+        <a href="#about-heading">How it works</a>
       </header>
 
-      <main className="workspace">
-        <section className="variant-bar" aria-label="QR variant">
-          <fieldset className="field-group">
-            <GroupHead title="Variant" help="variant" />
+      <main className="workspace" onFocus={revealFocused}>
+        <div className="brief">
+          <div className="field-group content-field">
+            <FieldHead help="content">
+              <label htmlFor="qr-data">Content</label>
+            </FieldHead>
+            <textarea
+              id="qr-data"
+              value={data}
+              onChange={(event) => setData(event.target.value)}
+              rows={2}
+              spellCheck={false}
+            />
+            {normalizedData && normalizedData !== data.trim() ? (
+              <p className="field-note">
+                Encodes: <code>{normalizedData}</code>
+              </p>
+            ) : null}
+          </div>
+
+          <fieldset className="field-group variant-picker">
+            <legend>Style</legend>
             <div className="variant-grid">
               {VARIANTS.map((option) => (
                 <button
                   aria-pressed={variant === option.value}
-                  className={variant === option.value ? "shape-card active" : "shape-card"}
                   key={option.value}
                   onClick={() => {
                     if (option.value === variant) {
@@ -1016,79 +1272,161 @@ export function App() {
                     setError(null);
                     setExportNote(null);
                   }}
+                  title={option.detail}
                   type="button"
                 >
+                  <img alt="" src={option.thumb} width="56" height="56" />
                   <span>{option.label}</span>
-                  <small>{option.detail}</small>
                 </button>
               ))}
             </div>
           </fieldset>
-        </section>
+        </div>
 
         <div className="layout">
-          <section className="panel preview-panel" aria-labelledby="preview-heading">
-            <div className="section-index">
-              <span aria-hidden="true">01</span>
-              <h2 id="preview-heading" ref={previewHeadingRef} tabIndex={-1}>
-                Preview
-              </h2>
+          <section className={isArt ? "panel preview-panel with-tools" : "panel preview-panel"} aria-labelledby="preview-heading">
+            <h2 className="sr-only" id="preview-heading" ref={previewHeadingRef} tabIndex={-1}>
+              Preview
+            </h2>
+
+            <div className="proof-head">
+              <div id="scan-status">
+                <p className={`scan-badge ${verdict.tone}`}>{verdict.label}</p>
+              </div>
+              <HelpTip topic="scan" />
+              <p className="proof-meta">
+                {output && output.displayModules
+                  ? `${output.displayModules}×${output.displayModules} modules · ${output.width}×${output.height} px`
+                  : ""}
+              </p>
             </div>
 
-            <div className="preview-toolbar">
-              <div>
-                <p className="eyebrow">Live output</p>
-                <p className="module-count">
-                  {drawing
-                    ? drawingLabel
-                    : output && output.displayModules
-                      ? `${output.displayModules} x ${output.displayModules} modules`
-                      : "Waiting for input"}
-                </p>
-              </div>
-              <div className="toolbar-actions">
-                {variant === "doodle" || variant === "icons" ? (
-                  <>
+            <div
+              ref={matRef}
+              aria-busy={drawing}
+              className={["preview", drawing || (stale && !error) ? "busy" : "", failed ? "failed" : ""].filter(Boolean).join(" ")}
+              onDragOver={needsImage ? (event) => event.preventDefault() : undefined}
+              onDrop={
+                needsImage
+                  ? (event) => {
+                      event.preventDefault();
+                      void imageAsset.load(event.dataTransfer.files[0]);
+                    }
+                  : undefined
+              }
+            >
+              {output ? (
+                <div
+                  className={transparent ? "svg-canvas transparent" : "svg-canvas"}
+                  role="img"
+                  aria-label={`${posterEnabled ? "Poster with QR code" : "QR code"} for ${output.text}`}
+                  style={{ "--ratio": output.width / output.height } as CSSProperties}
+                  // The wrapper carries the accessible name; the drawing inside would only repeat it.
+                  dangerouslySetInnerHTML={{ __html: output.svg.replace("<svg", '<svg aria-hidden="true"') }}
+                />
+              ) : error ? (
+                <div className={stopped ? "error-state neutral" : "error-state"}>
+                  <p>{error}</p>
+                  {isArt && !stopped ? (
                     <button
-                      ref={shuffleRef}
-                      className="primary-button"
+                      className="secondary-button"
                       type="button"
-                      aria-disabled={drawing}
                       onClick={() => {
-                        if (!drawing) {
-                          setShuffleNonce((nonce) => nonce + 1);
-                        }
+                        setVariant("classic");
+                        setError(null);
+                        previewHeadingRef.current?.focus();
                       }}
                     >
-                      <Shuffle size={18} aria-hidden="true" />
-                      Shuffle
+                      Use Classic instead
                     </button>
-                    <HelpTip topic="shuffle" />
-                    {artGenerating ? (
-                      <button
-                        ref={cancelButtonRef}
-                        className="primary-button"
-                        type="button"
-                        onClick={() => artControllerRef.current?.abort()}
-                      >
-                        <X size={18} aria-hidden="true" />
-                        Cancel
-                      </button>
-                    ) : null}
-                  </>
-                ) : null}
+                  ) : null}
+                </div>
+              ) : missingImage ? (
+                <div className="empty-state">
+                  <p>Add an image to build {variant === "pixel" ? "Pixel Art" : "Photo Halftone"}.</p>
+                  {imageAsset.error ? <p className="inline-error">{imageAsset.error}</p> : null}
+                  <button
+                    ref={chooseImageRef}
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                  >
+                    <ImagePlus size={16} aria-hidden="true" />
+                    Choose image
+                  </button>
+                </div>
+              ) : (
+                <div className="placeholder" aria-hidden="true" />
+              )}
+              {failed ? (
+                <div className="cause">
+                  <p>{advice.message}</p>
+                  {advice.fix ? (
+                    <button
+                      ref={resetButtonRef}
+                      className="secondary-button scan-fix"
+                      type="button"
+                      onClick={fixes[advice.fix.kind]}
+                    >
+                      {advice.fix.label}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {drawing ? (
+                <div className="drawing-status">
+                  <p>{drawingLabel}</p>
+                  {isArt ? <progress max={ART_ROUNDS} value={artAttempt} aria-hidden="true" /> : null}
+                </div>
+              ) : null}
+            </div>
+
+            {isArt ? (
+              <div className="art-tools">
                 <button
+                  ref={shuffleRef}
+                  className="secondary-button"
+                  type="button"
+                  aria-disabled={drawing}
+                  onClick={() => {
+                    if (!drawing) {
+                      setShuffleNonce((nonce) => nonce + 1);
+                    }
+                  }}
+                >
+                  <Shuffle size={16} aria-hidden="true" />
+                  Shuffle
+                </button>
+                {artGenerating ? (
+                  <button
+                    ref={cancelButtonRef}
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => artControllerRef.current?.abort()}
+                  >
+                    <X size={16} aria-hidden="true" />
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="download">
+              <div className="download-actions">
+                <button
+                  ref={previewSvgRef}
                   className="primary-button"
                   type="button"
                   aria-disabled={!canExport}
                   aria-describedby={canExport ? undefined : "export-reason"}
                   onClick={handleSvgExport}
                 >
-                  <Download size={18} aria-hidden="true" />
-                  Export SVG
+                  <Download size={16} aria-hidden="true" />
+                  Download SVG
                 </button>
                 <button
-                  className="primary-button"
+                  ref={previewPngRef}
+                  className="secondary-button"
                   type="button"
                   aria-disabled={!canExport}
                   aria-describedby={canExport ? undefined : "export-reason"}
@@ -1096,655 +1434,178 @@ export function App() {
                     void handlePngExport();
                   }}
                 >
-                  <ImagePlus size={18} aria-hidden="true" />
-                  Export PNG
+                  <Download size={16} aria-hidden="true" />
+                  Download PNG
                 </button>
-                <HelpTip topic="export" />
               </div>
-            </div>
-            <p className="field-note export-reason" id="export-reason">
-              {exportBlockReason}
-            </p>
-
-            <div
-              aria-busy={drawing}
-              className={`${backgroundMode === "none" && (variant === "classic" || variant === "fluid") && !posterEnabled ? "preview transparent" : "preview"}${drawing ? " busy" : ""}`}
-            >
-              {output ? (
-                <>
-                  {drawing ? <p className="drawing-status">{drawingLabel}</p> : null}
-                  <div className="svg-frame">
-                    <div
-                      className="svg-canvas"
-                      role="img"
-                      aria-label={`QR code for ${output.text}`}
-                      style={{ aspectRatio: `${output.width} / ${output.height}` }}
-                      // The wrapper carries the accessible name; the drawing inside would only repeat it.
-                      dangerouslySetInnerHTML={{ __html: output.svg.replace("<svg", '<svg aria-hidden="true"') }}
-                    />
-                  </div>
-                </>
-              ) : error ? (
-                <div className="error-state">
-                  {error}
-                </div>
-              ) : drawing ? (
-                <div className="error-state">{drawingLabel}</div>
-              ) : missingImage ? (
-                <div className="empty-state">
-                  <p>Upload an image to build {variant === "pixel" ? "Pixel Art" : "Photo Halftone"}.</p>
+              <div className="download-status">
+                <p className="field-note export-reason" id="export-reason">
+                  {exportBlockReason}
+                </p>
+                {fieldError ? (
                   <button
-                    ref={chooseImageRef}
-                    className="primary-button"
+                    className="quiet-button"
                     type="button"
-                    onClick={() => imageInputRef.current?.click()}
+                    onClick={() => {
+                      toggleSection(fieldError.section, true);
+                      requestAnimationFrame(() => {
+                        document.getElementById(fieldError.focusId)?.focus();
+                      });
+                    }}
                   >
-                    <ImagePlus size={18} aria-hidden="true" />
-                    Choose image
+                    Go to {fieldError.label} field
                   </button>
-                </div>
-              ) : null}
+                ) : overflowField ? (
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    onClick={() => {
+                      toggleSection("frame", true);
+                      requestAnimationFrame(() => {
+                        document.getElementById(`poster-${overflowField}`)?.focus();
+                      });
+                    }}
+                  >
+                    Fix poster {POSTER_FIELD_NAMES[overflowField]}
+                  </button>
+                ) : null}
+                <p className="field-note export-note" role="status">
+                  {exportNote}
+                </p>
+              </div>
             </div>
 
             <div className="scan-report">
-              <FieldHead help="scan">
-                <span>Scan check</span>
-              </FieldHead>
-              <div id="scan-status">
-                {error && output ? (
-                  <p className="scan-badge fail">{error}</p>
-                ) : !error && output ? (
-                  scanStatus === "pass" ? (
-                    <p className="scan-badge pass">Scans ✓</p>
-                  ) : scanStatus === "fail" ? (
-                    <p className="scan-badge fail">Scan check failed — {scanFailAdvice}</p>
-                  ) : scanStatus === "checking" ? (
-                    <p className="scan-badge checking">Checking scan…</p>
-                  ) : null
-                ) : (
-                  <p className="scan-badge checking">Nothing to check yet.</p>
-                )}
-              </div>
-              {!error && output && (scanStatus === "fail" || warnings.length > 0) ? (
-                <button ref={resetButtonRef} className="secondary-button scan-reset" type="button" onClick={resetColors}>
-                  {resetsShapes ? "Reset colours and shapes" : "Reset colours"}
+              {needsImage && output && imageAsset.error ? <p className="inline-error">{imageAsset.error}</p> : null}
+              {posterContrastLow ? (
+                <button ref={resetButtonRef} className="secondary-button" type="button" onClick={fixes["poster-colors"]}>
+                  Restore poster colours
                 </button>
               ) : null}
-              <p className="field-note export-note" role="status">
-                {exportNote}
-              </p>
-              {warnings.map((warning) => (
-                <p className="field-note warning" key={warning}>
-                  ⚠️ {warning}
-                </p>
-              ))}
-            </div>
-
-            {baseOutput ? (
-              <fieldset className="field-group poster-box">
-                <legend>Poster frame</legend>
-                <div className="check-line">
-                  <label className="check-row">
-                    <input
-                      id="poster-enabled"
-                      type="checkbox"
-                      checked={posterEnabled}
-                      onChange={(event) => setPosterEnabled(event.target.checked)}
-                    />
-                    Wrap this QR in a poster
-                  </label>
-                  <HelpTip topic="poster" />
-                </div>
-                {posterEnabled ? (
-                  <>
-                    <fieldset className="field-group">
-                      <GroupHead title="Poster template" help="poster-template" />
-                      <div className="segmented three">
-                        {POSTER_TEMPLATES.map((option) => (
-                          <button
-                            aria-pressed={posterTemplate === option.value}
-                            className={posterTemplate === option.value ? "active" : ""}
-                            key={option.value}
-                            onClick={() => setPosterTemplate(option.value)}
-                            type="button"
-                          >
-                            <span>{option.label}</span>
-                            <small>{option.detail}</small>
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <div className="field-group">
-                      <FieldHead help="poster-headline">
-                        <label htmlFor="poster-title">Headline</label>
-                        <span className="label-count" id="poster-title-count">
-                          {posterTitle.length}/40
-                        </span>
-                      </FieldHead>
-                      <input
-                        id="poster-title"
-                        aria-describedby="poster-title-count"
-                        type="text"
-                        maxLength={40}
-                        value={posterTitle}
-                        onChange={(event) => setPosterTitle(event.target.value)}
-                      />
-                    </div>
-                    <div className="field-group">
-                      <FieldHead help="poster-subtitle">
-                        <label htmlFor="poster-subtitle">Subtitle</label>
-                        <span className="label-count" id="poster-subtitle-count">
-                          {posterSubtitle.length}/80
-                        </span>
-                      </FieldHead>
-                      <input
-                        id="poster-subtitle"
-                        aria-describedby="poster-subtitle-count"
-                        type="text"
-                        maxLength={80}
-                        value={posterSubtitle}
-                        placeholder="e.g. example.com"
-                        onChange={(event) => setPosterSubtitle(event.target.value)}
-                      />
-                    </div>
-                    <div className="field-group">
-                      <FieldHead help="poster-footer">
-                        <label htmlFor="poster-footer">Footer / call to action</label>
-                        <span className="label-count" id="poster-footer-count">
-                          {posterFooter.length}/48
-                        </span>
-                      </FieldHead>
-                      <input
-                        id="poster-footer"
-                        aria-describedby="poster-footer-count"
-                        type="text"
-                        maxLength={48}
-                        value={posterFooter}
-                        onChange={(event) => setPosterFooter(event.target.value)}
-                      />
-                    </div>
-                    <fieldset className="field-group">
-                      <GroupHead title="Poster colours" help="poster-colors" />
-                      <div className="field-row">
-                        <ColorField
-                          id="poster-background"
-                          label="Poster background"
-                          value={posterBackground}
-                          resetSignal={colorResetSignal}
-                          onChange={setPosterBackground}
-                        />
-                        <ColorField
-                          id="poster-accent"
-                          label="Text & accent"
-                          value={posterAccent}
-                          resetSignal={colorResetSignal}
-                          onChange={setPosterAccent}
-                        />
-                      </div>
-                    </fieldset>
-                    <p className="field-note">
-                      Uses the generated QR as-is; the scan gate validates the composed poster before export. Poster
-                      width follows the current size.
-                    </p>
-                  </>
-                ) : (
-                  <p className="field-note">A QR is ready — wrap it in a poster frame and call to action.</p>
-                )}
-              </fieldset>
-            ) : null}
-
-            <div className="source-block">
-              <HelpTip topic="svg-source" />
-              <details className="code-drawer">
-                <summary>
-                  <FileCode2 size={16} aria-hidden="true" />
-                  SVG source
-                </summary>
-                <pre tabIndex={0} role="region" aria-label="SVG source code">
-                  {output?.svg ?? ""}
-                </pre>
-              </details>
+              {warnings
+                .filter((warning) => !failed || warning !== advice.message)
+                .map((warning) => (
+                  <p className="field-note warning" key={warning}>
+                    {warning}
+                  </p>
+                ))}
+              {scanStatus === "pass" && !stale ? (
+                <p className="field-note">A software check, not a guarantee. Test with your phone before printing.</p>
+              ) : null}
             </div>
           </section>
 
-          <form
-            className="panel controls"
-            aria-labelledby="settings-heading"
-            onSubmit={(event) => event.preventDefault()}
-          >
-            <div className="section-index">
-              <span aria-hidden="true">02</span>
-              <h2 id="settings-heading">Settings</h2>
-            </div>
+          <form className="panel controls" aria-labelledby="settings-heading" onSubmit={(event) => event.preventDefault()}>
+            <h2 className="sr-only" id="settings-heading">
+              Settings
+            </h2>
 
-            <div className="mobile-status" aria-hidden="true">
-              {output ? <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(output.svg)}`} /> : null}
-              <span>
-                {drawing
-                  ? drawingLabel
-                  : fieldError
-                    ? `Fix the ${fieldError.label} field`
-                    : scanStatus === "pass"
-                      ? "Scans ✓"
-                      : scanStatus === "fail"
-                        ? "Scan check failed"
-                        : scanStatus === "checking"
-                          ? "Checking scan…"
-                          : "Nothing to check yet"}
-              </span>
-            </div>
-
-            <div className="field-group">
-              <FieldHead help="content">
-                <label htmlFor="qr-data">Content</label>
-              </FieldHead>
-              <textarea
-                id="qr-data"
-                value={data}
-                onChange={(event) => setData(event.target.value)}
-                rows={4}
-                spellCheck={false}
-              />
-              {normalizedData && normalizedData !== data.trim() ? (
-                <p className="field-note">
-                  Encodes: <code>{normalizedData}</code>
-                </p>
-              ) : null}
-            </div>
-
-            {variant === "classic" || variant === "fluid" ? (
-              <>
+            {needsImage ? (
+              <Section {...sectionProps("image")} title="Image" summary={imageAsset.name || "Required"}>
                 <fieldset className="field-group">
-                  <GroupHead title="Error correction" help="ecc" />
-                  <div className="segmented four">
-                    {ERROR_LEVELS.map((level) => (
-                      <button
-                        aria-pressed={errorCorrection === level.value}
-                        className={errorCorrection === level.value ? "active" : ""}
-                        key={level.value}
-                        onClick={() => setErrorCorrection(level.value)}
-                        type="button"
-                      >
-                        <span>{level.label}</span>
-                        <small>{level.detail}</small>
-                      </button>
-                    ))}
-                  </div>
+                  <legend className="sr-only">Source image</legend>
+                  <UploadField
+                    id="art-image-upload"
+                    label="Upload image"
+                    hint="PNG, JPG, WebP or GIF, up to 4 MB. Processed in your browser."
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    inputRef={imageInputRef}
+                    src={imageSrc}
+                    name={imageAsset.name}
+                    error={imageAsset.error}
+                    reading={imageAsset.reading}
+                    onFile={(file) => void imageAsset.load(file)}
+                    onRemove={imageAsset.remove}
+                  />
                 </fieldset>
-
-                {variant === "classic" ? (
-                  <>
-                    <fieldset className="field-group">
-                      <GroupHead title="Dot shape" help="dot-shape" />
-                      <div className="shape-grid">
-                        {DOT_SHAPES.map((option) => (
-                          <button
-                            aria-pressed={shape === option.value}
-                            className={shape === option.value ? "shape-card active" : "shape-card"}
-                            key={option.value}
-                            onClick={() => setShape(option.value)}
-                            type="button"
-                          >
-                            <span className={`shape-swatch ${option.value}`} aria-hidden="true" />
-                            <span>{option.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
-
-                    <fieldset className="field-group">
-                      <GroupHead title="Eye shape (corners)" help="eye-shape" />
-                      <div className="shape-grid">
-                        {DOT_SHAPES.filter((opt) => opt.value !== "custom").map((option) => (
-                          <button
-                            aria-pressed={finderShape === option.value}
-                            className={finderShape === option.value ? "shape-card active" : "shape-card"}
-                            key={option.value}
-                            onClick={() => setFinderShape(option.value)}
-                            type="button"
-                          >
-                            <span className={`shape-swatch ${option.value}`} aria-hidden="true" />
-                            <span>{option.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
-
-                    {shape === "custom" ? (
-                      <div className="custom-box">
-                        <TextualField
-                          id="custom-path"
-                          label="Custom SVG path"
-                          help="custom-path"
-                          rows={3}
-                          value={customPathInput}
-                          error={pathFieldError}
-                          onChange={updateCustomPath}
-                        />
-                        <div className="field-row">
-                          <TextualField
-                            id="custom-viewbox"
-                            label="ViewBox"
-                            value={customViewBoxInput}
-                            error={viewBoxFieldError}
-                            onChange={updateViewBox}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <fieldset className="field-group">
-                      <GroupHead title="Eye style" help="fluid-eye" />
-                      <div className="segmented three">
-                        {EYE_STYLES.map((option) => (
-                          <button
-                            aria-pressed={fluidEyeStyle === option.value}
-                            className={fluidEyeStyle === option.value ? "active" : ""}
-                            key={option.value}
-                            onClick={() => setFluidEyeStyle(option.value)}
-                            type="button"
-                          >
-                            <span>{option.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <SliderField
-                      id="fluid-radius"
-                      label="Corner roundness"
-                      help="fluid-radius"
-                      min={0}
-                      max={50}
-                      value={fluidRadius}
-                      suffix="%"
-                      onChange={setFluidRadius}
-                    />
-                  </>
-                )}
-
-                <ColorField
-                  id="foreground"
-                  label="Foreground"
-                  help="foreground"
-                  value={foreground}
-                  resetSignal={colorResetSignal}
-                  onChange={setForeground}
+                <SliderField
+                  id="image-contrast"
+                  label="Image contrast"
+                  min={0}
+                  max={100}
+                  value={imageContrast}
+                  suffix="%"
+                  onChange={setImageContrast}
                 />
-                <div className="check-line">
-                  <label className="check-row">
-                    <input
-                      id="eyes-match-foreground"
-                      type="checkbox"
-                      checked={eyesMatchForeground}
-                      onChange={(event) => {
-                        if (!event.target.checked) {
-                          setFinderColor(foreground);
-                        }
-                        setEyesMatchForeground(event.target.checked);
-                      }}
-                    />
-                    Eyes match foreground
-                  </label>
-                  <HelpTip topic="eyes-match" />
-                </div>
-                {!eyesMatchForeground ? (
-                  <ColorField
-                    id="finder-color"
-                    label="Eye colour"
-                    value={finderColor}
-                    resetSignal={colorResetSignal}
-                    onChange={setFinderColor}
+                <label className="check-row">
+                  <input
+                    id="image-invert"
+                    type="checkbox"
+                    checked={imageInvert}
+                    onChange={(event) => setImageInvert(event.target.checked)}
                   />
-                ) : null}
-
-                <fieldset className="field-group">
-                  <GroupHead title="Fill style" help="fill-style" />
-                  <div className="segmented three">
-                    {PAINT_MODES.map((option) => (
-                      <button
-                        aria-pressed={paintMode === option.value}
-                        className={paintMode === option.value ? "active" : ""}
-                        key={option.value}
-                        onClick={() => setPaintMode(option.value)}
-                        type="button"
-                      >
-                        <span>{option.label}</span>
-                        <small>{option.detail}</small>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                {paintMode !== "solid" ? (
-                  <>
-                    <ColorField
-                      id="gradient-end"
-                      label="Gradient to"
-                      help="gradient-end"
-                      value={gradientEnd}
-                      resetSignal={colorResetSignal}
-                      onChange={setGradientEnd}
-                    />
-                    {paintMode === "linear" ? (
-                      <NumberField
-                        id="gradient-angle"
-                        label="Gradient angle"
-                        help="gradient-angle"
-                        min={0}
-                        max={360}
-                        value={angleField.input}
-                        error={angleField.error}
-                        onChange={angleField.update}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-
-                <div className="field-row">
-                  <SizeField
-                    id="size"
-                    label="Size"
-                    help="size"
-                    value={sizeInput}
-                    error={sizeError}
-                    onChange={updateSize}
-                  />
-                  <NumberField
-                    id="margin"
-                    label="Margin"
-                    help="margin"
-                    min={0}
-                    max={16}
-                    value={marginField.input}
-                    error={marginField.error}
-                    onChange={marginField.update}
-                  />
-                </div>
-
-                <fieldset className="field-group">
-                  <GroupHead title="Export background" help="background-mode" />
-                  <div className="segmented two">
-                    <button
-                      aria-pressed={backgroundMode === "none"}
-                      className={backgroundMode === "none" ? "active" : ""}
-                      onClick={() => setBackgroundMode("none")}
-                      type="button"
-                    >
-                      Transparent
-                    </button>
-                    <button
-                      aria-pressed={backgroundMode === "colored"}
-                      className={backgroundMode === "colored" ? "active" : ""}
-                      onClick={() => setBackgroundMode("colored")}
-                      type="button"
-                    >
-                      Coloured
-                    </button>
-                  </div>
-                </fieldset>
-
-                {backgroundMode === "colored" ? (
-                  <ColorField
-                    id="background"
-                    label="Background"
-                    help="background"
-                    value={backgroundColor}
-                    resetSignal={colorResetSignal}
-                    onChange={setBackgroundColor}
-                  />
-                ) : null}
-
-                {variant === "classic" ? (
-                  <fieldset className="field-group logo-fieldset">
-                    <GroupHead title="Centre logo" help="logo" />
-                    <label className="upload-target" htmlFor="logo-upload">
-                      <ImagePlus size={18} aria-hidden="true" />
-                      <span id="logo-upload-title">Upload logo</span>
-                      <input
-                        ref={logoInputRef}
-                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                        aria-labelledby="logo-upload-title"
-                        aria-describedby={logoName ? "logo-upload-file" : undefined}
-                        id="logo-upload"
-                        type="file"
-                        onChange={(event) => {
-                          handleLogoUpload(event.target.files?.[0]);
-                          event.target.value = "";
-                        }}
-                      />
-                    </label>
-                    {logoName ? (
-                      <p className="field-note" id="logo-upload-file">
-                        Selected: {logoName}
-                      </p>
-                    ) : null}
-                    {logoError ? <p className="inline-error">{logoError}</p> : null}
-                    {logoSrc ? (
-                      <div className="logo-controls">
-                        <div className="logo-preview">
-                          <img alt="" src={logoSrc} />
-                        </div>
-                        <div className="logo-sliders">
-                          <SliderField
-                            id="logo-size"
-                            label="Logo size"
-                            help="logo-size"
-                            min={8}
-                            max={32}
-                            value={logoSizeRatio}
-                            suffix="%"
-                            onChange={setLogoSizeRatio}
-                          />
-                          <SliderField
-                            id="logo-padding"
-                            label="Clear space"
-                            help="logo-space"
-                            min={0}
-                            max={80}
-                            value={logoPaddingRatio}
-                            suffix="%"
-                            onChange={setLogoPaddingRatio}
-                          />
-                          <div className="check-line">
-                            <label className="check-row">
-                              <input
-                                id="logo-show-plate"
-                                type="checkbox"
-                                checked={logoShowPlate}
-                                onChange={(event) => setLogoShowPlate(event.target.checked)}
-                              />
-                              Show plate
-                            </label>
-                            <HelpTip topic="logo-plate" />
-                          </div>
-                          {logoShowPlate ? (
-                            <ColorField
-                              id="logo-background"
-                              label="Logo plate"
-                              value={logoBackgroundColor}
-                              resetSignal={colorResetSignal}
-                              onChange={setLogoBackgroundColor}
-                            />
-                          ) : null}
-                        </div>
-                        <button
-                          className="secondary-button"
-                          type="button"
-                          onClick={() => {
-                            setLogoSrc("");
-                            setLogoName("");
-                            setLogoError(null);
-                            logoInputRef.current?.focus();
-                          }}
-                        >
-                          <X size={16} aria-hidden="true" />
-                          Remove logo
-                        </button>
-                      </div>
-                    ) : null}
-                  </fieldset>
-                ) : null}
-              </>
+                  Invert image
+                </label>
+              </Section>
             ) : null}
 
-            {variant === "pixel" || variant === "halftone" ? (
-              <>
-                <fieldset className="field-group">
-                  <GroupHead title="Source image" help="source-image" />
-                  <label className="upload-target" htmlFor="art-image-upload">
-                    <ImagePlus size={18} aria-hidden="true" />
-                    <span id="art-image-title">Upload image</span>
-                    <input
-                      ref={imageInputRef}
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      aria-labelledby="art-image-title"
-                      aria-describedby={imageName ? "art-image-file" : undefined}
-                      id="art-image-upload"
-                      type="file"
-                      onChange={(event) => {
-                        handleImageUpload(event.target.files?.[0]);
-                        event.target.value = "";
-                      }}
-                    />
-                  </label>
-                  {imageName ? (
-                    <p className="field-note" id="art-image-file">
-                      Selected: {imageName}
-                    </p>
-                  ) : null}
-                  {imageError ? <p className="inline-error">{imageError}</p> : null}
-                  {imageSrc ? (
-                    <div className="logo-controls">
-                      <div className="logo-preview">
-                        <img alt="" src={imageSrc} />
-                      </div>
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        onClick={() => {
-                          setImageSrc("");
-                          setImageName("");
-                          setImageError(null);
-                          imageInputRef.current?.focus();
-                        }}
-                      >
-                        <X size={16} aria-hidden="true" />
-                        Remove image
-                      </button>
+            <Section
+              {...sectionProps("style")}
+              title={isArt ? "Drawing" : needsImage ? "Detail" : "Shape"}
+              summary={variant === "classic" ? `${capitalise(shape)} dots, ${finderShape} eyes` : undefined}
+            >
+              {variant === "classic" ? (
+                <>
+                  <Segmented title="Dot shape" className="tiles five" options={DOT_SHAPES} value={shape} onChange={setShape} />
+                  <Segmented
+                    title="Eye shape (corners)"
+                    className="tiles four"
+                    options={EYE_SHAPES}
+                    value={finderShape}
+                    onChange={setFinderShape}
+                  />
+                  {shape === "custom" ? (
+                    <div className="custom-box">
+                      <TextualField
+                        id="custom-path"
+                        label="Custom SVG path"
+                        rows={3}
+                        value={customPathInput}
+                        error={pathFieldError}
+                        onChange={updateCustomPath}
+                      />
+                      <TextualField
+                        id="custom-viewbox"
+                        label="ViewBox"
+                        value={customViewBoxInput}
+                        error={viewBoxFieldError}
+                        onChange={updateViewBox}
+                      />
                     </div>
                   ) : null}
-                </fieldset>
-
-                {variant === "pixel" ? (
-                  <fieldset className="field-group">
-                    <GroupHead title="Detail" help="pixel-detail" />
-                    <div className="segmented three">
+                </>
+              ) : null}
+              {variant === "fluid" ? (
+                <>
+                  <Segmented
+                    title="Eye style"
+                    className="tiles four"
+                    options={EYE_STYLES}
+                    value={fluidEyeStyle}
+                    onChange={setFluidEyeStyle}
+                  />
+                  <SliderField
+                    id="fluid-radius"
+                    label="Corner roundness"
+                    min={0}
+                    max={50}
+                    value={fluidRadius}
+                    suffix="%"
+                    onChange={setFluidRadius}
+                  />
+                </>
+              ) : null}
+              {variant === "pixel" ? (
+                <>
+                  <FieldHead help="pixel-detail">
+                    <span aria-hidden="true">Detail</span>
+                  </FieldHead>
+                  <fieldset className="field-group bare">
+                    <legend className="sr-only">Detail</legend>
+                    <div className="segmented">
                       {PIXEL_DETAILS.map((option) => (
                         <button
                           aria-pressed={pixelDetail === option.value}
-                          className={pixelDetail === option.value ? "active" : ""}
                           key={option.value}
                           onClick={() => setPixelDetail(option.value)}
                           type="button"
@@ -1755,70 +1616,21 @@ export function App() {
                       ))}
                     </div>
                   </fieldset>
-                ) : (
-                  <SliderField
-                    id="halftone-strength"
-                    label="Photo strength"
-                    help="halftone-strength"
-                    min={0}
-                    max={100}
-                    value={halftoneStrength}
-                    suffix="%"
-                    onChange={setHalftoneStrength}
-                  />
-                )}
-
+                </>
+              ) : null}
+              {variant === "halftone" ? (
                 <SliderField
-                  id="image-contrast"
-                  label="Image contrast"
-                  help="image-contrast"
+                  id="halftone-strength"
+                  label="Photo strength"
+                  help="halftone-strength"
                   min={0}
                   max={100}
-                  value={imageContrast}
+                  value={halftoneStrength}
                   suffix="%"
-                  onChange={setImageContrast}
+                  onChange={setHalftoneStrength}
                 />
-                <div className="check-line">
-                  <label className="check-row">
-                    <input
-                      id="image-invert"
-                      type="checkbox"
-                      checked={imageInvert}
-                      onChange={(event) => setImageInvert(event.target.checked)}
-                    />
-                    Invert image
-                  </label>
-                  <HelpTip topic="image-invert" />
-                </div>
-                <div className="field-row">
-                  <ColorField
-                    id="image-foreground"
-                    label="Foreground"
-                    help="foreground"
-                    value={foreground}
-                    resetSignal={colorResetSignal}
-                    onChange={setForeground}
-                  />
-                  <ColorField
-                    id="image-background"
-                    label="Background"
-                    help="background"
-                    value={backgroundColor}
-                    resetSignal={colorResetSignal}
-                    onChange={setBackgroundColor}
-                  />
-                </div>
-                <SizeField id="size" label="Size" help="size" value={sizeInput} error={sizeError} onChange={updateSize} />
-                <p className="field-note">
-                  {variant === "pixel"
-                    ? "The image is solved into the QR modules themselves without overlaying pixels on top."
-                    : "Each module becomes a 3×3 halftone cell; the centre keeps the data bit and the other cells show the photo."}
-                </p>
-              </>
-            ) : null}
-
-            {variant === "doodle" || variant === "icons" ? (
-              <>
+              ) : null}
+              {isArt ? (
                 <div className="field-group">
                   <FieldHead help="message">
                     <label htmlFor="qr-message">Message on the code</label>
@@ -1835,65 +1647,330 @@ export function App() {
                   />
                   {messageNote ? <p className="field-note">{messageNote}</p> : null}
                 </div>
+              ) : null}
+            </Section>
 
-                <fieldset className="field-group">
-                  <GroupHead title="Ink" help="ink" />
-                  <div className="ink-grid">
-                    {ART_INKS.map((option) => (
+            <Section {...sectionProps("colour")} title="Colour" summary={usesModules ? (paintMode === "solid" ? "Solid" : `${capitalise(paintMode)} gradient`) : undefined}>
+              {isArt ? (
+                <>
+                  <Segmented
+                    title="Ink"
+                    className="tiles five"
+                    options={ART_INKS.map((option) => ({
+                      value: option.value as string,
+                      label: option.name,
+                      graphic: <span className="ink-dot" style={{ background: option.value }} aria-hidden="true" />,
+                    }))}
+                    value={ink}
+                    onChange={setInk}
+                  />
+                  <ColorField id="custom-ink" label="Custom ink" value={ink} onChange={setInk} {...colorProps} />
+                  {variant === "icons" ? (
+                    <ColorField id="icon-fill" label="Icon fill" value={iconFill} onChange={setIconFill} {...colorProps} />
+                  ) : null}
+                  <p className="field-note">Use a dark ink. The drawing sits on white.</p>
+                </>
+              ) : (
+                <>
+                  <div className="presets" role="group" aria-label="Colour presets">
+                    {COLOR_PRESETS.map((preset) => (
                       <button
-                        aria-label={option.name}
-                        aria-pressed={ink === option.value}
-                        className={ink === option.value ? "shape-card active" : "shape-card"}
-                        key={option.value}
-                        onClick={() => setInk(option.value)}
-                        title={option.name}
+                        key={preset.name}
                         type="button"
+                        aria-label={preset.name}
+                        title={preset.name}
+                        onClick={() => applyPreset(preset.code, preset.background)}
                       >
-                        <span
-                          className="shape-swatch circle"
-                          style={{ background: option.value }}
-                          aria-hidden="true"
-                        />
-                        <span>{option.name}</span>
+                        <span style={{ backgroundColor: preset.background, color: preset.code }} aria-hidden="true" />
                       </button>
                     ))}
                   </div>
                   <ColorField
-                    id="custom-ink"
-                    label="Custom ink"
-                    value={ink}
-                    resetSignal={colorResetSignal}
-                    onChange={setInk}
+                    id={needsImage ? "image-foreground" : "foreground"}
+                    label="Foreground"
+                    value={foreground}
+                    onChange={setForeground}
+                    {...colorProps}
+                  />
+                  {usesModules ? (
+                    <Segmented
+                      title="Export background"
+                      options={[
+                        { value: "colored", label: "Solid colour" },
+                        { value: "none", label: "Transparent" },
+                      ]}
+                      value={backgroundMode}
+                      onChange={setBackgroundMode}
+                    />
+                  ) : null}
+                  {needsImage || backgroundMode === "colored" ? (
+                    <>
+                      <ColorField
+                        id={needsImage ? "image-background" : "background"}
+                        label="Background"
+                        value={backgroundColor}
+                        onChange={setBackgroundColor}
+                        {...colorProps}
+                      />
+                      <div className="contrast-row">
+                        <span>Contrast {contrast.toFixed(1)}:1</span>
+                        <button
+                          className="quiet-button"
+                          type="button"
+                          onClick={() => {
+                            setColorResetSignal((signal) => signal + 1);
+                            setForeground(backgroundColor);
+                            setBackgroundColor(foreground);
+                          }}
+                        >
+                          Swap colours
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="field-note">Place a transparent code on a light, plain surface.</p>
+                  )}
+                </>
+              )}
+              {usesModules ? (
+                <>
+                  <label className="check-row">
+                    <input
+                      id="eyes-match-foreground"
+                      type="checkbox"
+                      checked={eyesMatchForeground}
+                      onChange={(event) => {
+                        if (!event.target.checked) {
+                          setFinderColor(foreground);
+                        }
+                        setEyesMatchForeground(event.target.checked);
+                      }}
+                    />
+                    Eyes match foreground
+                  </label>
+                  {!eyesMatchForeground ? (
+                    <ColorField id="finder-color" label="Eye colour" value={finderColor} onChange={setFinderColor} {...colorProps} />
+                  ) : null}
+                  <Segmented title="Fill style" options={PAINT_MODES} value={paintMode} onChange={setPaintMode} />
+                  {paintMode !== "solid" ? (
+                    <>
+                      <ColorField id="gradient-end" label="Gradient to" value={gradientEnd} onChange={setGradientEnd} {...colorProps} />
+                      {paintMode === "linear" ? (
+                        <NumberField
+                          id="gradient-angle"
+                          label="Gradient angle"
+                          min={0}
+                          max={360}
+                          value={angleField.input}
+                          error={angleField.error}
+                          onChange={angleField.update}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+            </Section>
+
+            {variant === "classic" ? (
+              <Section {...sectionProps("logo")} title="Logo" summary={logoAsset.name || "None"}>
+                <fieldset className="field-group">
+                  <GroupHead title="Centre logo" help="logo" />
+                  <UploadField
+                    id="logo-upload"
+                    label="Upload logo"
+                    hint="PNG, JPG, WebP, GIF or SVG, up to 1 MB."
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                    inputRef={logoAsset.inputRef}
+                    src={logoSrc}
+                    name={logoAsset.name}
+                    error={logoAsset.error}
+                    reading={logoAsset.reading}
+                    onFile={(file) => void logoAsset.load(file)}
+                    onRemove={logoAsset.remove}
                   />
                 </fieldset>
-
-                {variant === "icons" ? (
-                  <ColorField
-                    id="icon-fill"
-                    label="Icon fill"
-                    help="icon-fill"
-                    value={iconFill}
-                    resetSignal={colorResetSignal}
-                    onChange={setIconFill}
-                  />
+                {logoSrc ? (
+                  <>
+                    <SliderField id="logo-size" label="Logo size" min={8} max={32} value={logoSizeRatio} suffix="%" onChange={setLogoSizeRatio} />
+                    <SliderField
+                      id="logo-padding"
+                      label="Clear space"
+                      min={0}
+                      max={80}
+                      value={logoPaddingRatio}
+                      suffix="%"
+                      onChange={setLogoPaddingRatio}
+                    />
+                    <label className="check-row">
+                      <input
+                        id="logo-show-plate"
+                        type="checkbox"
+                        checked={logoShowPlate}
+                        onChange={(event) => setLogoShowPlate(event.target.checked)}
+                      />
+                      Show plate behind logo
+                    </label>
+                    {logoShowPlate ? (
+                      <ColorField
+                        id="logo-background"
+                        label="Logo plate"
+                        value={logoBackgroundColor}
+                        onChange={setLogoBackgroundColor}
+                        {...colorProps}
+                      />
+                    ) : null}
+                  </>
                 ) : null}
-
-                <SizeField id="size" label="Size" help="size" value={sizeInput} error={sizeError} onChange={updateSize} />
-
-                <p className="field-note">
-                  {variant === "doodle"
-                    ? "Hand-drawn marker page with doodles and handwriting."
-                    : "Tidy grid of bold icons with a tweakable ink and flat fill colour."}{" "}
-                  The scan gate verifies the selected ink and fill before export.
-                </p>
-              </>
+              </Section>
             ) : null}
+
+            <Section
+              {...sectionProps("frame")}
+              title="Poster"
+              summary={FRAMES.find((frame) => frame.value === (posterEnabled ? posterTemplate : "none"))?.label}
+            >
+              <fieldset className="field-group">
+                <GroupHead title="Poster frame" help="poster" />
+                <div className="tiles four">
+                  {FRAMES.map((frame) => {
+                    const selected = frame.value === (posterEnabled ? posterTemplate : "none");
+                    return (
+                      <button
+                        aria-pressed={selected}
+                        key={frame.value}
+                        type="button"
+                        onClick={() => {
+                          setPosterEnabled(frame.value !== "none");
+                          if (frame.value !== "none") {
+                            setPosterTemplate(frame.value);
+                          }
+                        }}
+                      >
+                        {frame.graphic}
+                        <span>{frame.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              {posterEnabled ? (
+                <>
+                  {(
+                    [
+                      ["title", "Headline", 40, posterTitle, setPosterTitle, ""],
+                      ["subtitle", "Subtitle", 80, posterSubtitle, setPosterSubtitle, "Optional"],
+                      ["footer", "Call to action", 48, posterFooter, setPosterFooter, ""],
+                    ] as const
+                  ).map(([field, label, limit, value, update, placeholder]) => (
+                    <div className="field-group" key={field}>
+                      <div className="field-head">
+                        <label htmlFor={`poster-${field}`}>{label}</label>
+                        <span className="label-count" id={`poster-${field}-count`}>
+                          {value.length}/{limit}
+                        </span>
+                      </div>
+                      <input
+                        id={`poster-${field}`}
+                        aria-describedby={
+                          overflowField === field
+                            ? `poster-${field}-count poster-${field}-error`
+                            : `poster-${field}-count`
+                        }
+                        aria-invalid={overflowField === field}
+                        type="text"
+                        maxLength={limit}
+                        value={value}
+                        placeholder={placeholder}
+                        onChange={(event) => update(event.target.value)}
+                      />
+                      {overflowField === field ? (
+                        <p className="inline-error" id={`poster-${field}-error`} role="alert">
+                          This text does not fit the poster even at the smallest size. Shorten it to download.
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                  <ColorField id="poster-background" label="Poster background" value={posterBackground} onChange={setPosterBackground} {...colorProps} />
+                  <ColorField id="poster-accent" label="Poster text" value={posterAccent} onChange={setPosterAccent} {...colorProps} />
+                </>
+              ) : null}
+            </Section>
+
+            <Section {...sectionProps("output")} title="Output" summary={outputSummary}>
+              <Segmented title="Width presets" options={SIZE_PRESETS} value={sizeError ? 0 : size} onChange={(value) => updateSize(String(value))} />
+              <SizeField id="size" label="Export width (px)" value={sizeInput} error={sizeError} onChange={updateSize} />
+              {usesModules ? (
+                <>
+                  <NumberField
+                    id="margin"
+                    label="Margin"
+                    help="margin"
+                    min={0}
+                    max={16}
+                    value={marginField.input}
+                    error={marginField.error}
+                    onChange={marginField.update}
+                  />
+                  <Segmented title="Error correction" help="ecc" options={ERROR_LEVELS} value={errorCorrection} onChange={setErrorCorrection} />
+                </>
+              ) : null}
+              <details className="code-drawer" onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
+                <summary>
+                  <FileCode2 size={16} aria-hidden="true" />
+                  SVG source
+                </summary>
+                {sourceOpen ? (
+                  <>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      aria-disabled={!canExport}
+                      aria-describedby={canExport ? undefined : "export-reason"}
+                      onClick={() => {
+                        if (!snapshot) {
+                          return;
+                        }
+                        void navigator.clipboard?.writeText(snapshot.svg).then(() => setCopied(true));
+                      }}
+                    >
+                      {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                      {copied ? "Copied" : "Copy SVG"}
+                    </button>
+                    <pre tabIndex={0} role="region" aria-label="SVG source code">
+                      {output?.svg ?? ""}
+                    </pre>
+                  </>
+                ) : null}
+              </details>
+            </Section>
           </form>
         </div>
         <p className="sr-only" role="status">
           {liveMessage}
         </p>
       </main>
+
+      <div className={dockVisible ? "dock visible" : "dock"}>
+        <button className="dock-proof" type="button" aria-label="View preview" onClick={showPreviewTarget}>
+          {thumbnail ? <img alt="" src={thumbnail} /> : null}
+        </button>
+        {/* Announced by the status regions above; this is the sighted copy for when they are off screen. */}
+        <p aria-hidden="true">{exportNote ?? verdict.label}</p>
+        <button className="primary-button" type="button" aria-label="Download SVG now" aria-disabled={!canExport} aria-describedby={canExport ? undefined : "export-reason"} onClick={handleSvgExport}>
+          SVG
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          aria-label="Download PNG now"
+          aria-disabled={!canExport}
+          aria-describedby={canExport ? undefined : "export-reason"}
+          onClick={() => void handlePngExport()}
+        >
+          PNG
+        </button>
+      </div>
     </div>
   );
 }
