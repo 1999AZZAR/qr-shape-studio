@@ -17,7 +17,7 @@ Doodle and Icons variants are adapted from [Doodle QR](https://qr.arman.wtf/) by
 
 ## Prerequisites
 
-- Node.js 18 or later
+- Node.js 20.19+, 22.12+ or 24+ (`.nvmrc` pins 20, matching the Docker build)
 
 ## Setup
 
@@ -43,6 +43,28 @@ To run the test suite:
 ```sh
 npm run test
 ```
+
+## Offline support
+
+The production build is an installable app. A service worker precaches the app shell (page, scripts including the drawing worker, styles, font, manifest and icons), so it reloads offline after one successful visit. It never stores uploads, QR contents, `blob:` or `data:` URLs, or other origins. The development server does not register it.
+
+- **Cache version:** the build writes `dist/sw.js` from `src/sw/sw.js`, naming the cache `qr-studio-<hash>` from the contents of every precached file and the worker template. Any change to them yields a new version; there is no number to bump.
+- **Updates:** deploy a new build. Browsers re-check `sw.js` on navigation (nginx serves it with `no-cache`), and the new version takes over once all tabs of the app are closed. To force it during development, use DevTools → Application → Service Workers → "Update" and "skipWaiting".
+- **Removing the worker:** replace the deployed `sw.js` with one that unregisters itself, and keep serving it until clients have picked it up:
+  ```js
+  self.addEventListener("install", () => self.skipWaiting());
+  self.addEventListener("activate", (event) => {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((names) => Promise.all(names.filter((name) => name.startsWith("qr-studio-")).map((name) => caches.delete(name))))
+        .then(() => self.registration.unregister()),
+    );
+  });
+  ```
+  Also remove the registration in `src/main.tsx`.
+
+The heading font, Plus Jakarta Sans, is self-hosted under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
 
 ## License
 

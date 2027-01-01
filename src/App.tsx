@@ -15,6 +15,7 @@ import {
   generateQRCode,
 } from "./core/qr";
 import { customPathError, viewBoxError } from "./core/qr/validator";
+import { downloadBlob, svgBlob, svgToPngBlob } from "./core/export/png";
 import { generateFluidQRCode, type FluidEyeStyle } from "./core/qr/fluid";
 import { wrapPoster, type PosterTemplate } from "./core/poster";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
@@ -112,53 +113,6 @@ function parseSvgSize(svg: string, fallback: number): { width: number; height: n
     width: Number.isFinite(width) && width > 0 ? Math.round(width) : fallback,
     height: Number.isFinite(height) && height > 0 ? Math.round(height) : fallback,
   };
-}
-
-function downloadSvg(svg: string, filename: string): void {
-  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-function downloadPng(svg: string, fallbackSize: number, filename: string): Promise<boolean> {
-  const { width, height } = parseSvgSize(svg, fallbackSize);
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return Promise.resolve(false);
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return Promise.resolve(false);
-  }
-  return new Promise<boolean>((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        ctx.drawImage(img, 0, 0, width, height);
-        const pngUrl = canvas.toDataURL("image/png");
-        const anchor = document.createElement("a");
-        anchor.href = pngUrl;
-        anchor.download = filename;
-        anchor.click();
-        resolve(true);
-      } catch {
-        resolve(false);
-      }
-    };
-    img.onerror = () => resolve(false);
-    try {
-      const base64 = btoa(unescape(encodeURIComponent(svg)));
-      img.src = "data:image/svg+xml;base64," + base64;
-    } catch {
-      resolve(false);
-    }
-  });
 }
 
 function friendlyError(message: string): string {
@@ -983,7 +937,7 @@ export function App() {
     if (!canExport || !output) {
       return;
     }
-    downloadSvg(output.svg, `${exportName}.svg`);
+    downloadBlob(svgBlob(output.svg), `${exportName}.svg`);
     setExportNote("SVG downloaded.");
   };
 
@@ -992,7 +946,13 @@ export function App() {
       return;
     }
     const exported = output.svg;
-    const ok = await downloadPng(exported, size, `${exportName}.png`);
+    const { width, height } = parseSvgSize(exported, size);
+    let ok = true;
+    try {
+      downloadBlob(await svgToPngBlob(exported, width, height), `${exportName}.png`);
+    } catch {
+      ok = false;
+    }
     if (latestSvgRef.current === exported) {
       setExportNote(ok ? "PNG downloaded." : "PNG export failed. Try a smaller size.");
     }

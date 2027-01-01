@@ -8,3 +8,10 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </React.StrictMode>,
 );
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    // Offline support is optional; the app works the same if registration is refused.
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  });
+}

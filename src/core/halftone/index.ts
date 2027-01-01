@@ -1,4 +1,4 @@
-import { encodeQRCode } from "../qr/encoder";
+import { encodeQRCode, type QRMatrix } from "../qr/encoder";
 import type { ErrorCorrection } from "../qr/types";
 import { isReadable } from "../scan/check";
 
@@ -106,7 +106,7 @@ async function loadImageLuminance(imageSrc: string, side: number): Promise<Float
 }
 
 function buildSubcells(
-  matrix: boolean[][],
+  matrix: QRMatrix,
   luminance: Float32Array,
   strength: number,
   contrast: number,

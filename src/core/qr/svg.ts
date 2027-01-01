@@ -1,3 +1,4 @@
+import type { QRMatrix } from "./encoder";
 import type { CustomShape, DotShape, QRGradient, ResolvedQRConfig } from "./types";
 
 function escapeXml(value: string): string {
@@ -137,7 +138,7 @@ function facetedRing(x: number, y: number, size: number): string {
     .join("");
 }
 
-export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig): string {
+export function renderQRCodeSvg(modules: QRMatrix, config: ResolvedQRConfig): string {
   const moduleCount = modules.length;
   const { background, margin, size } = config.export;
   const moduleSize = size / (moduleCount + margin * 2);

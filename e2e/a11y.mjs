@@ -103,6 +103,13 @@ async function auditHelp(page, label, { interact }) {
   return count;
 }
 
+{
+  const page = await open();
+  const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content");
+  check(!/maximum-scale|user-scalable/.test(viewportMeta), `viewport allows pinch zoom: ${viewportMeta}`);
+  await page.context().close();
+}
+
 const counts = {};
 for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]) {
   const page = await open({ width, height });
