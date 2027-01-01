@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generatePoster } from "./poster";
+import { wrapPoster } from "./poster";
 import { generateFluidQRCode } from "./qr/fluid";
 import { generateQRCode } from "./qr";
 import { renderQArtSvg } from "./qart";
@@ -70,34 +70,37 @@ describe("creative QR options", () => {
     expect(square.svg).toContain("Q");
   });
 
-  it("renders poster frames at non-square sizes and keeps the QR inner SVG", async () => {
-    const stack = await generatePoster({
+  it("wraps an existing QR SVG into poster frames at non-square sizes", async () => {
+    const qr = await generateQRCode({
       data: "https://example.com",
-      foreground: "#111827",
+      dot: { shape: "rounded", color: "#111827" },
+      export: { background: { type: "colored", color: "#ffffff" }, size: 640, margin: 4 },
+    });
+    const stack = wrapPoster({
+      innerSvg: qr.svg,
+      width: 1024,
       background: "#ffd22e",
       accent: "#111827",
       template: "stack",
       title: "Scan me",
       subtitle: "example.com",
       footer: "Point your camera",
-      size: 1024,
     });
     expect(stack.width).toBe(1024);
     expect(stack.height).toBeGreaterThan(stack.width);
     expect(stack.svg).toContain('width="1024"');
     expect(stack.svg).toContain("<svg x=");
-    expect(stack.innerSvg).toContain("<svg");
+    expect(stack.svg).toContain('viewBox="0 0 640 640"');
 
-    const wide = await generatePoster({
-      data: "https://example.com",
-      foreground: "#111827",
+    const wide = wrapPoster({
+      innerSvg: qr.svg,
+      width: 1024,
       background: "#ffffff",
       accent: "#111827",
       template: "wide",
       title: "Open the menu",
       subtitle: "",
       footer: "Scan",
-      size: 1024,
     });
     expect(wide.height).toBeLessThan(wide.width);
   });

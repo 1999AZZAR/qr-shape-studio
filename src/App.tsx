@@ -8,7 +8,7 @@ import {
   generateQRCode,
 } from "./core/qr";
 import { generateFluidQRCode, type FluidEyeStyle } from "./core/qr/fluid";
-import { generatePoster, type PosterResult, type PosterTemplate } from "./core/poster";
+import { wrapPoster, type PosterTemplate } from "./core/poster";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
 import { writable } from "./core/doodle/engine/index.js";
@@ -21,16 +21,15 @@ import {
   renderArtSvg,
   type GeneratedArt,
 } from "./core/doodle/generate";
-import { contrastWarning } from "./core/scan/contrast";
+import { contrastRatio, contrastWarning } from "./core/scan/contrast";
 import { useScanGate } from "./hooks/useScanGate";
 
-type Variant = "classic" | "fluid" | "poster" | "pixel" | "halftone" | "doodle" | "icons";
+type Variant = "classic" | "fluid" | "pixel" | "halftone" | "doodle" | "icons";
 type PaintMode = "solid" | "linear" | "radial";
 
 const VARIANTS: Array<{ value: Variant; label: string; detail: string }> = [
   { value: "classic", label: "Classic", detail: "Shapes & logo" },
   { value: "fluid", label: "Fluid", detail: "Connected modules" },
-  { value: "poster", label: "Poster", detail: "Frame & CTA" },
   { value: "pixel", label: "Pixel Art", detail: "Image in code" },
   { value: "halftone", label: "Halftone", detail: "Photo texture" },
   { value: "doodle", label: "Doodle", detail: "Hand-drawn" },
@@ -210,6 +209,7 @@ export function App() {
   const [gradientAngle, setGradientAngle] = useState(45);
   const [fluidEyeStyle, setFluidEyeStyle] = useState<FluidEyeStyle>("rounded");
   const [fluidRadius, setFluidRadius] = useState(36);
+  const [posterEnabled, setPosterEnabled] = useState(false);
   const [posterTemplate, setPosterTemplate] = useState<PosterTemplate>("stack");
   const [posterTitle, setPosterTitle] = useState("Scan me");
   const [posterSubtitle, setPosterSubtitle] = useState("");
@@ -234,7 +234,6 @@ export function App() {
 
   const [classicOutput, setClassicOutput] = useState<{ svg: string; modules: number; text: string } | null>(null);
   const [fluidOutput, setFluidOutput] = useState<{ svg: string; modules: number; text: string } | null>(null);
-  const [posterOutput, setPosterOutput] = useState<(PosterResult & { text: string }) | null>(null);
   const [pixelArt, setPixelArt] = useState<QArtResult | null>(null);
   const [halftoneArt, setHalftoneArt] = useState<HalftoneResult | null>(null);
   const [artResult, setArtResult] = useState<GeneratedArt | null>(null);
@@ -461,57 +460,6 @@ export function App() {
   }, [variant, fluidConfig]);
 
   useEffect(() => {
-    if (variant !== "poster") {
-      return;
-    }
-    let cancelled = false;
-    setError(null);
-    const subtitle = posterSubtitle.trim() || hostOf(normalizeQRText(debouncedData)) || "Open the link";
-    generatePoster({
-      data: debouncedData,
-      errorCorrection,
-      foreground,
-      finderColor,
-      background: posterBackground,
-      accent: posterAccent,
-      template: posterTemplate,
-      title: posterTitle,
-      subtitle,
-      footer: posterFooter,
-      size,
-    })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        setPosterOutput({ ...result, text: debouncedData });
-      })
-      .catch((unknownError: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        setPosterOutput(null);
-        setError(unknownError instanceof Error ? unknownError.message : "Unable to generate poster");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    variant,
-    debouncedData,
-    errorCorrection,
-    foreground,
-    finderColor,
-    posterTemplate,
-    posterTitle,
-    posterSubtitle,
-    posterFooter,
-    posterBackground,
-    posterAccent,
-    size,
-  ]);
-
-  useEffect(() => {
     if (variant !== "pixel") {
       return;
     }
@@ -675,7 +623,7 @@ export function App() {
     [halftoneArt, foreground, imageBackground, size],
   );
 
-  const output: OutputView | null = (() => {
+  const baseOutput: OutputView | null = (() => {
     switch (variant) {
       case "classic":
         return classicOutput
@@ -699,18 +647,6 @@ export function App() {
               text: fluidOutput.text,
               width: size,
               height: size,
-            }
-          : null;
-      case "poster":
-        return posterOutput
-          ? {
-              svg: posterOutput.svg,
-              scanSvg: posterOutput.innerSvg,
-              scanModules: posterOutput.innerModules + 8,
-              displayModules: posterOutput.innerModules,
-              text: posterOutput.text,
-              width: posterOutput.width,
-              height: posterOutput.height,
             }
           : null;
       case "pixel":
@@ -753,6 +689,28 @@ export function App() {
     }
   })();
 
+  const output: OutputView | null = (() => {
+    if (!baseOutput || !posterEnabled) {
+      return baseOutput;
+    }
+    const wrapped = wrapPoster({
+      innerSvg: baseOutput.svg,
+      width: size,
+      template: posterTemplate,
+      title: posterTitle,
+      subtitle: posterSubtitle.trim() || hostOf(normalizeQRText(debouncedData)) || "Open the link",
+      footer: posterFooter,
+      background: posterBackground,
+      accent: posterAccent,
+    });
+    return {
+      ...baseOutput,
+      svg: wrapped.svg,
+      width: wrapped.width,
+      height: wrapped.height,
+    };
+  })();
+
   const drawing =
     variant === "doodle" || variant === "icons"
       ? artGenerating
@@ -773,13 +731,13 @@ export function App() {
     const usesGradient = (variant === "classic" || variant === "fluid") && Boolean(gradient);
     const colors = usesGradient
       ? [gradient?.from ?? foreground, gradient?.to ?? gradientEnd, finderColor]
-      : variant === "classic" || variant === "fluid" || variant === "poster"
+      : variant === "classic" || variant === "fluid"
         ? [foreground, finderColor]
         : isArt
           ? [ink]
           : [foreground];
     const bg =
-      variant === "poster" || isArt
+      isArt
         ? "#ffffff"
         : variant === "classic" || variant === "fluid"
           ? backgroundMode === "colored"
@@ -799,10 +757,13 @@ export function App() {
     if (variant === "classic" && logoSrc && errorCorrection !== "H") {
       list.push("Logo with error correction below H may fail on some phones.");
     }
+    if (posterEnabled && contrastRatio(posterAccent, posterBackground) < 4.5) {
+      list.push("Poster text has low contrast against the poster background.");
+    }
     return list;
   }, [
-    backgroundColor,
     backgroundMode,
+    backgroundColor,
     errorCorrection,
     finderColor,
     foreground,
@@ -812,6 +773,9 @@ export function App() {
     ink,
     logoSrc,
     margin,
+    posterAccent,
+    posterBackground,
+    posterEnabled,
     variant,
   ]);
 
@@ -1168,94 +1132,6 @@ export function App() {
               </>
             ) : null}
 
-            {variant === "poster" ? (
-              <>
-                <fieldset className="field-group">
-                  <legend>Poster template</legend>
-                  <div className="segmented three">
-                    {POSTER_TEMPLATES.map((option) => (
-                      <button
-                        aria-pressed={posterTemplate === option.value}
-                        className={posterTemplate === option.value ? "active" : ""}
-                        key={option.value}
-                        onClick={() => setPosterTemplate(option.value)}
-                        type="button"
-                      >
-                        <span>{option.label}</span>
-                        <small>{option.detail}</small>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-                <div className="field-group">
-                  <label htmlFor="poster-title">Headline</label>
-                  <input
-                    id="poster-title"
-                    type="text"
-                    value={posterTitle}
-                    onChange={(event) => setPosterTitle(event.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="poster-subtitle">Subtitle</label>
-                  <input
-                    id="poster-subtitle"
-                    type="text"
-                    value={posterSubtitle}
-                    placeholder={posterSubtitlePlaceholder}
-                    onChange={(event) => setPosterSubtitle(event.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="poster-footer">Footer / call to action</label>
-                  <input
-                    id="poster-footer"
-                    type="text"
-                    value={posterFooter}
-                    onChange={(event) => setPosterFooter(event.target.value)}
-                  />
-                </div>
-                <div className="field-row">
-                  <ColorField
-                    id="poster-background"
-                    label="Poster background"
-                    value={posterBackground}
-                    onChange={setPosterBackground}
-                  />
-                  <ColorField
-                    id="poster-accent"
-                    label="Text & accent"
-                    value={posterAccent}
-                    onChange={setPosterAccent}
-                  />
-                </div>
-                <div className="field-row">
-                  <ColorField id="poster-foreground" label="QR ink" value={foreground} onChange={setForeground} />
-                  <ColorField
-                    id="poster-finder-color"
-                    label="QR eye color"
-                    value={finderColor}
-                    onChange={setFinderColor}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="size">Width</label>
-                  <input
-                    id="size"
-                    type="number"
-                    min="256"
-                    max="4096"
-                    step="128"
-                    value={size}
-                    onChange={(event) => setSize(event.target.valueAsNumber)}
-                  />
-                </div>
-                <p className="field-note">
-                  The QR sits on a white plate with a 4-module quiet zone and is scan-checked separately from the frame.
-                </p>
-              </>
-            ) : null}
-
             {variant === "pixel" || variant === "halftone" ? (
               <>
                 <fieldset className="field-group">
@@ -1446,6 +1322,95 @@ export function App() {
                   Preset inks are verified in all five colours; a custom ink is rechecked by the scan gate.
                 </p>
               </>
+            ) : null}
+
+            {baseOutput ? (
+              <fieldset className="field-group logo-fieldset">
+                <legend>Poster frame</legend>
+                <div
+                  className="field-group"
+                  style={{ flexDirection: "row", alignItems: "center", gap: "8px" }}
+                >
+                  <input
+                    id="poster-enabled"
+                    type="checkbox"
+                    checked={posterEnabled}
+                    onChange={(event) => setPosterEnabled(event.target.checked)}
+                  />
+                  <label htmlFor="poster-enabled" style={{ margin: 0 }}>
+                    Wrap this QR in a poster
+                  </label>
+                </div>
+                {posterEnabled ? (
+                  <>
+                    <fieldset className="field-group">
+                      <legend>Poster template</legend>
+                      <div className="segmented three">
+                        {POSTER_TEMPLATES.map((option) => (
+                          <button
+                            aria-pressed={posterTemplate === option.value}
+                            className={posterTemplate === option.value ? "active" : ""}
+                            key={option.value}
+                            onClick={() => setPosterTemplate(option.value)}
+                            type="button"
+                          >
+                            <span>{option.label}</span>
+                            <small>{option.detail}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <div className="field-group">
+                      <label htmlFor="poster-title">Headline</label>
+                      <input
+                        id="poster-title"
+                        type="text"
+                        value={posterTitle}
+                        onChange={(event) => setPosterTitle(event.target.value)}
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="poster-subtitle">Subtitle</label>
+                      <input
+                        id="poster-subtitle"
+                        type="text"
+                        value={posterSubtitle}
+                        placeholder={posterSubtitlePlaceholder}
+                        onChange={(event) => setPosterSubtitle(event.target.value)}
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="poster-footer">Footer / call to action</label>
+                      <input
+                        id="poster-footer"
+                        type="text"
+                        value={posterFooter}
+                        onChange={(event) => setPosterFooter(event.target.value)}
+                      />
+                    </div>
+                    <div className="field-row">
+                      <ColorField
+                        id="poster-background"
+                        label="Poster background"
+                        value={posterBackground}
+                        onChange={setPosterBackground}
+                      />
+                      <ColorField
+                        id="poster-accent"
+                        label="Text & accent"
+                        value={posterAccent}
+                        onChange={setPosterAccent}
+                      />
+                    </div>
+                    <p className="field-note">
+                      Uses the generated QR as-is; the scan gate validates the QR inside the frame. Poster width
+                      follows the current size.
+                    </p>
+                  </>
+                ) : (
+                  <p className="field-note">A QR is ready — wrap it in a poster frame and call to action.</p>
+                )}
+              </fieldset>
             ) : null}
           </form>
 

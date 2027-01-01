@@ -4,8 +4,9 @@ A local web application for generating customizable QR codes. Built with React, 
 
 ## Features
 
-- Seven variants: Classic shape-based QR, Fluid connected modules with unified eyes, Poster frames and CTAs, Pixel Art (QArt image-matched modules), Photo Halftone (3×3 subcell photo texture), Doodle hand-drawn marker pages, and Icons flat-colour icon grids.
-- Custom colour pickers everywhere, plus solid, linear and radial foreground gradients for Classic, Fluid and Poster QR codes.
+- Six variants: Classic shape-based QR, Fluid connected modules with unified eyes, Pixel Art (QArt image-matched modules), Photo Halftone (3×3 subcell photo texture), Doodle hand-drawn marker pages, and Icons flat-colour icon grids.
+- Poster frame wrapper available after any QR is generated: wrap the current QR in Stack, Wide or Circle poster layouts with headline, subtitle, CTA, background and accent colours.
+- Custom colour pickers everywhere, plus solid, linear and radial foreground gradients for Classic and Fluid QR codes.
 - Classic logo insertion with configurable sizing, clear space and plate handling.
 - Doodle and Icons pages are searched in Web Workers and verified with jsQR in every preset ink before they are offered.
 - Scan gate with jsQR verifies every rendered output on white (including transparent backgrounds), with contrast, quiet-zone and logo error-correction warnings.
