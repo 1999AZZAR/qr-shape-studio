@@ -4,13 +4,13 @@ A local web application for generating customizable QR codes. Built with React, 
 
 ## Features
 
-- Three variants: Classic shape-based QR, Doodle hand-drawn marker pages with doodles and an optional handwritten message, and Icons flat-colour icon grids.
-- Doodle and Icons pages are searched in Web Workers and verified with jsQR in every ink before they are offered.
-- Custom dot shapes: Square, rounded, circle, diamond, and custom SVG paths.
-- Custom colors for foreground and background, including transparent backgrounds.
-- Logo insertion with configurable sizing and clear space.
-- Export to SVG and PNG formats.
-- Adjustable error correction levels (L, M, Q, H).
+- Seven variants: Classic shape-based QR, Fluid connected modules with unified eyes, Poster frames and CTAs, Pixel Art (QArt image-matched modules), Photo Halftone (3×3 subcell photo texture), Doodle hand-drawn marker pages, and Icons flat-colour icon grids.
+- Custom colour pickers everywhere, plus solid, linear and radial foreground gradients for Classic, Fluid and Poster QR codes.
+- Classic logo insertion with configurable sizing, clear space and plate handling.
+- Doodle and Icons pages are searched in Web Workers and verified with jsQR in every preset ink before they are offered.
+- Scan gate with jsQR verifies every rendered output on white (including transparent backgrounds), with contrast, quiet-zone and logo error-correction warnings.
+- Export to SVG and PNG formats, including non-square poster layouts.
+- Adjustable error correction levels (L, M, Q, H) for Classic and Fluid.
 
 Doodle and Icons variants are adapted from [Doodle QR](https://qr.arman.wtf/) by [@codingwitharman](https://x.com/codingwitharman).
 

@@ -1,4 +1,4 @@
-import type { CustomShape, DotShape, ResolvedQRConfig } from "./types";
+import type { CustomShape, DotShape, QRGradient, ResolvedQRConfig } from "./types";
 
 function escapeXml(value: string): string {
   return value
@@ -7,6 +7,21 @@ function escapeXml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
+}
+
+export function gradientMarkup(gradient: QRGradient): string {
+  const stops = `<stop offset="0%" stop-color="${escapeXml(gradient.from)}"/><stop offset="100%" stop-color="${escapeXml(gradient.to)}"/>`;
+  if (gradient.type === "radial") {
+    return `<defs><radialGradient id="qr-paint-gradient" cx="50%" cy="50%" r="70%">${stops}</radialGradient></defs>`;
+  }
+  const radians = ((gradient.angle ?? 45) * Math.PI) / 180;
+  const dx = Math.cos(radians) * 50;
+  const dy = Math.sin(radians) * 50;
+  const x1 = (50 - dx).toFixed(2);
+  const y1 = (50 - dy).toFixed(2);
+  const x2 = (50 + dx).toFixed(2);
+  const y2 = (50 + dy).toFixed(2);
+  return `<defs><linearGradient id="qr-paint-gradient" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%">${stops}</linearGradient></defs>`;
 }
 
 function renderModule(
@@ -53,9 +68,45 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
     "<title>Generated QR code</title>",
   ];
 
+  if (config.dot.gradient) {
+    parts.push(gradientMarkup(config.dot.gradient));
+  }
+
   if (background.type === "colored") {
     parts.push(`<rect x="0" y="0" width="${size}" height="${size}" fill="${escapeXml(background.color)}"/>`);
   }
+
+  const logo = config.logo
+    ? (() => {
+        const logoSize = size * config.logo.sizeRatio;
+        const logoPadding = logoSize * config.logo.paddingRatio;
+        const logoPlateSize = logoSize + logoPadding * 2;
+        const logoPlatePosition = (size - logoPlateSize) / 2;
+        const logoPosition = (size - logoSize) / 2;
+        return {
+          ...config.logo,
+          logoSize,
+          logoPlateSize,
+          logoPlatePosition,
+          logoPosition,
+          logoRadius: logoPlateSize * 0.08,
+        };
+      })()
+    : null;
+
+  const coversModule = (row: number, column: number): boolean => {
+    if (!logo || !logo.showPlate) {
+      return false;
+    }
+    const x = offset + (column + 0.5) * moduleSize;
+    const y = offset + (row + 0.5) * moduleSize;
+    return (
+      x >= logo.logoPlatePosition &&
+      x <= logo.logoPlatePosition + logo.logoPlateSize &&
+      y >= logo.logoPlatePosition &&
+      y <= logo.logoPlatePosition + logo.logoPlateSize
+    );
+  };
 
   const mainDots: string[] = [];
   const finderDots: string[] = [];
@@ -70,6 +121,10 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
         (row < 7 && column < 7) ||
         (row < 7 && column >= moduleCount - 7) ||
         (row >= moduleCount - 7 && column < 7);
+
+      if (!isFinderPattern && coversModule(row, column)) {
+        continue;
+      }
 
       const shapeToUse = isFinderPattern ? config.dot.finderShape : config.dot.shape;
       const dotSvg = renderModule(
@@ -88,30 +143,29 @@ export function renderQRCodeSvg(modules: boolean[][], config: ResolvedQRConfig):
     }
   }
 
-  parts.push(`<g fill="${escapeXml(config.dot.color)}">`);
+  const mainFill = config.dot.gradient ? "url(#qr-paint-gradient)" : escapeXml(config.dot.color);
+  const finderFill =
+    config.dot.gradient && config.dot.finderColor === config.dot.color
+      ? "url(#qr-paint-gradient)"
+      : escapeXml(config.dot.finderColor);
+
+  parts.push(`<g fill="${mainFill}">`);
   parts.push(mainDots.join(""));
   parts.push("</g>");
 
-  parts.push(`<g fill="${escapeXml(config.dot.finderColor)}">`);
+  parts.push(`<g fill="${finderFill}">`);
   parts.push(finderDots.join(""));
   parts.push("</g>");
 
-  if (config.logo) {
-    const logoSize = size * config.logo.sizeRatio;
-    const logoPadding = logoSize * config.logo.paddingRatio;
-    const logoPlateSize = logoSize + logoPadding * 2;
-    const logoPlatePosition = (size - logoPlateSize) / 2;
-    const logoPosition = (size - logoSize) / 2;
-    const logoRadius = logoPlateSize * 0.08;
-
-    if (config.logo.showPlate) {
+  if (logo) {
+    if (logo.showPlate) {
       parts.push(
-        `<rect x="${logoPlatePosition}" y="${logoPlatePosition}" width="${logoPlateSize}" height="${logoPlateSize}" rx="${logoRadius}" ry="${logoRadius}" fill="${escapeXml(config.logo.backgroundColor)}"/>`
+        `<rect x="${logo.logoPlatePosition}" y="${logo.logoPlatePosition}" width="${logo.logoPlateSize}" height="${logo.logoPlateSize}" rx="${logo.logoRadius}" ry="${logo.logoRadius}" fill="${escapeXml(logo.backgroundColor)}"/>`,
       );
     }
 
     parts.push(
-      `<image href="${escapeXml(config.logo.src)}" x="${logoPosition}" y="${logoPosition}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>`,
+      `<image href="${escapeXml(logo.src)}" x="${logo.logoPosition}" y="${logo.logoPosition}" width="${logo.logoSize}" height="${logo.logoSize}" preserveAspectRatio="xMidYMid meet"/>`,
     );
   }
 

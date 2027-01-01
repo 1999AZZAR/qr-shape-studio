@@ -7,12 +7,20 @@ export interface CustomShape {
   viewBox: string;
 }
 
+export interface QRGradient {
+  type: "linear" | "radial";
+  from: string;
+  to: string;
+  angle?: number;
+}
+
 export interface QRDotConfig {
   shape?: DotShape;
   finderShape?: DotShape;
   color?: string;
   finderColor?: string;
   custom?: CustomShape;
+  gradient?: QRGradient;
 }
 
 export type QRBackground =
@@ -55,6 +63,7 @@ export interface ResolvedQRConfig {
     color: string;
     finderColor: string;
     custom?: CustomShape;
+    gradient?: QRGradient;
   };
   export: {
     background: QRBackground;

@@ -36,6 +36,9 @@ async function raster(svg: string, side: number): Promise<HTMLCanvasElement> {
     if (!ctx) {
       throw new Error("Canvas 2D context unavailable");
     }
+    // Transparent SVG pixels are (0,0,0,0); jsQR ignores alpha, so composite onto white first.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, side, side);
     ctx.drawImage(image, 0, 0, side, side);
     return canvas;
   } finally {
@@ -114,11 +117,11 @@ export async function isReadable(
   svg: string,
   modules: number,
   text: string,
-  cancelled: () => boolean,
+  cancelled: () => boolean = () => false,
 ): Promise<boolean> {
   let base: HTMLCanvasElement;
   try {
-    base = await raster(svg, modules * 10);
+    base = await raster(svg, Math.max(21, modules) * 10);
   } catch {
     return false;
   }

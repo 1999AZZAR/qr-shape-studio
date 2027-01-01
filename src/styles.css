@@ -335,12 +335,34 @@ summary:focus-visible {
   gap: var(--space-2);
 }
 
+.variant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: var(--space-2);
+}
+
+.variant-grid .shape-card:last-child:nth-child(3n + 1) {
+  grid-column: 1 / -1;
+}
+
 .shape-card {
   display: grid;
   place-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-2);
   font-size: 0.78rem;
+}
+
+.shape-card small {
+  color: var(--color-muted);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 0.66rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.shape-card.active small {
+  color: #fffaf0;
 }
 
 .shape-swatch {
@@ -561,6 +583,38 @@ input[type="range"] {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.scan-report {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.scan-badge,
+.field-note.warning {
+  margin: 0;
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.scan-badge.pass {
+  color: #0d5a36;
+}
+
+.scan-badge.fail {
+  color: var(--color-danger);
+}
+
+.scan-badge.checking {
+  color: var(--color-muted);
+}
+
+.field-note.warning {
+  color: var(--color-danger);
+  font-weight: 500;
 }
 
 .error-state {

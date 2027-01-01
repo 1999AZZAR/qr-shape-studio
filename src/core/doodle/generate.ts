@@ -1,6 +1,6 @@
 import { QUIET, fits, search, toSVG, versionFor, writable } from "./engine/index.js";
 import type { Art, Look, SearchJob } from "./engine/index.js";
-import { isReadable } from "./scanCheck";
+import { isReadable } from "../scan/check";
 
 export const ART_INKS = [
   { name: "Black", value: "#000000" },

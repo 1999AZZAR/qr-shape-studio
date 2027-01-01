@@ -1,4 +1,4 @@
-import type { CustomShape, DotShape, QRConfig, ResolvedQRConfig } from "./types";
+import type { CustomShape, DotShape, QRConfig, QRGradient, ResolvedQRConfig } from "./types";
 
 const DEFAULTS = {
   errorCorrection: "M",
@@ -85,6 +85,27 @@ export function resolveQRConfig(config: QRConfig): ResolvedQRConfig {
     validateCustomShape(config.dot.custom);
   }
 
+  let gradient: QRGradient | undefined;
+  if (config.dot?.gradient) {
+    const source = config.dot.gradient;
+    if (source.type !== "linear" && source.type !== "radial") {
+      throw new Error("dot.gradient.type must be linear or radial");
+    }
+    assertHexColor(source.from, "dot.gradient.from");
+    assertHexColor(source.to, "dot.gradient.to");
+    if (source.angle !== undefined) {
+      if (!Number.isFinite(source.angle) || source.angle < 0 || source.angle > 360) {
+        throw new Error("dot.gradient.angle must be a number between 0 and 360");
+      }
+    }
+    gradient = {
+      type: source.type,
+      from: source.from,
+      to: source.to,
+      ...(source.angle !== undefined ? { angle: source.angle } : {}),
+    };
+  }
+
   const background = config.export?.background ?? { type: "none" as const };
   if (background.type === "colored") {
     assertHexColor(background.color, "export.background.color");
@@ -124,6 +145,7 @@ export function resolveQRConfig(config: QRConfig): ResolvedQRConfig {
       color: foreground,
       finderColor: finderColor,
       custom: config.dot?.custom,
+      gradient,
     },
     export: {
       background,

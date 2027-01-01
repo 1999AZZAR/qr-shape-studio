@@ -11,6 +11,7 @@ export type {
   QRConfig,
   QRDotConfig,
   QRExportConfig,
+  QRGradient,
   QRLogoConfig,
   QRResult,
 } from "./types";

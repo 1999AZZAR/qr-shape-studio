@@ -64,5 +64,27 @@ export function lettering(word: string): string;
 /** The message reduced to characters the pen can write. */
 export function writable(message: string): string;
 export function fits(text: string, version: number): boolean;
+
+export interface SolveOptions {
+  text: string;
+  version: number;
+  target: number[][];
+  weight: number[][];
+  spend?: number;
+  worth?: number;
+  mask?: number;
+  passes?: number;
+  heat?: number;
+  rand?: () => number;
+}
+
+export interface SolveResult {
+  matrix: number[][];
+  mask: number;
+  cost: number;
+  freeBits: number;
+}
+
+export function solve(options: SolveOptions): SolveResult;
 /** QR version for an icons page, or null if the text is too long. */
 export function versionFor(text: string): number | null;
