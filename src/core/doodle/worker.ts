@@ -1,13 +1,7 @@
 import { search } from "./engine/index.js";
-import type { Art, Look } from "./engine/index.js";
+import type { Art, SearchJob } from "./engine/index.js";
 
-interface WorkerJob {
-  text: string;
-  message: string;
-  look: Look;
-  ms: number;
-  rush: number;
-}
+type WorkerJob = SearchJob;
 
 interface WorkerRequest {
   id: number;

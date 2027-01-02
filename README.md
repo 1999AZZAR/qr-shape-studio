@@ -8,13 +8,14 @@ QR Shape Studio turns a link or text into a styled QR code, verifies it with a l
 
 ## Features
 
-### Six styles
+### Seven styles
 - **Classic** — square, rounded, circle, diamond or custom dot shapes; independent eye shapes; gradients and a centre logo.
 - **Fluid** — connected, neighbour-aware modules with unified corner eyes.
 - **Pixel Art** — solves your image into the QR modules themselves (QArt-style).
 - **Photo Halftone** — a 3×3 subcell photo texture around the data bits.
-- **Doodle** — hand-drawn marker pages with doodles and a short handwritten message.
+- **Doodle** — two mechanisms: a hand-drawn marker page with doodles and a short message, or **Lettering** with editable top/middle/bottom-right phrases, optional underlines and small line doodles.
 - **Icons** — a grid of flat-colour icons with tweakable ink and fill colours.
+- **Topography** — a contour-map sheet where elevation contours, grid, ticks, scale bars and compass are solved around the QR modules; editable ink and paper colours plus a deterministic Shuffle terrain.
 
 ### Poster frame
 After any QR is generated, wrap it in a **Stack**, **Wide** or **Circle** poster with headline, subtitle, call-to-action, background and accent colours. Poster copy is fitted deterministically, and the composed poster is scan-checked before export.
@@ -64,14 +65,14 @@ The development server listens on http://127.0.0.1:5173/.
 ## Testing and verification
 
 ```sh
-npm test          # Vitest: 151 tests across renderer, cache, export, PWA and scannability
+npm test          # Vitest: 170 tests across renderer, cache, export, PWA, doodle and topography scannability
 npm run build     # tsc + Vite production build
 npm audit         # expect 0 vulnerabilities
 ```
 
 ### Scannability regression suite
 
-`src/core/qr/scannability.test.ts` rasterises real rendered SVGs with `@resvg/resvg-js` and decodes them with `jsqr`. It covers dot/eye shape combinations, error-correction levels, margins, export sizes, backgrounds, Fluid styles, logo plate cases and posters. Tests decode at 10 px per module (the same base scale as the in-app scan gate) and need no network or browser.
+`src/core/qr/scannability.test.ts`, `src/core/topography/topography.test.ts` and `src/core/doodle/doodle.test.ts` rasterise real rendered SVGs with `@resvg/resvg-js` and decode them with `jsqr`. They cover dot/eye shape combinations, error-correction levels, margins, export sizes, backgrounds, Fluid styles, logo plate cases, posters, Topography terrain seeds and the Doodle Lettering mechanism. Tests need no network or browser.
 
 ### Browser accessibility checks
 
@@ -159,6 +160,7 @@ See [`docs/README.md`](docs/README.md) for the research, audit and decision reco
 ## Credits and licence
 
 - MIT License — see [LICENSE](LICENSE).
-- Doodle and Icons styles are adapted from [Doodle QR](https://qr.arman.wtf/) by [@codingwitharman](https://x.com/codingwitharman); confirm permission with the author before redistributing those styles publicly.
+- Doodle and Icons styles are adapted from [Doodle QR](https://qr.arman.wtf/) by [@codingwitharman](https://x.com/codingwitharman), published under the MIT License at [iarmankhan/doodle-qr](https://github.com/iarmankhan/doodle-qr).
+- Topography and the Lettering doodle mechanism are original clean-room implementations; the public demos at [QR doodler](https://qrdoodle.juckul.com/) were studied for behaviour and inspiration, and no code was copied from that site.
 - Plus Jakarta Sans is self-hosted under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
 - QR Code is a registered trademark of DENSO WAVE INCORPORATED.

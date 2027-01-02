@@ -18,7 +18,21 @@ describe("HELP", () => {
   // Help is reserved for fields whose effect on scanning or on the output is not evident from the label.
   it("keeps the key topics and stays small", () => {
     expect(entries.map(([id]) => id).sort()).toEqual(
-      ["content", "custom-path", "ecc", "halftone-strength", "logo", "margin", "message", "pixel-detail", "poster", "scan"],
+      [
+        "content",
+        "custom-path",
+        "doodle-mechanism",
+        "ecc",
+        "halftone-strength",
+        "lettering-look",
+        "lettering-words",
+        "logo",
+        "margin",
+        "message",
+        "pixel-detail",
+        "poster",
+        "scan",
+      ],
     );
   });
 });

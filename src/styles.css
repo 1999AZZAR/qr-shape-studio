@@ -365,7 +365,12 @@ button {
 }
 
 .variant-grid {
-  grid-template-columns: repeat(6, 72px);
+  grid-template-columns: repeat(7, 74px);
+}
+
+.variant-grid button {
+  font-size: 0.76rem;
+  padding-inline: 0;
 }
 
 .variant-grid button,
@@ -383,6 +388,21 @@ button {
   height: 48px;
   border-radius: 2px;
   background: #fff;
+}
+
+.lettering-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.field-hint {
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.lettering-fields textarea {
+  resize: vertical;
 }
 
 .tiles.four {

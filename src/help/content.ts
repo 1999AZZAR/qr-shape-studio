@@ -35,6 +35,18 @@ export const HELP = {
     name: "Message on the code",
     body: "Short words drawn on the design, up to 44 characters. This is not what the code opens; Content is. Characters the pen cannot draw are skipped.",
   },
+  "doodle-mechanism": {
+    name: "Doodle mechanism",
+    body: "Marker page fills the code with a page of small marker sketches and one message. Lettering writes large hand-lettered phrases in the top, middle and bottom-right spaces, then fits the code around them.",
+  },
+  "lettering-words": {
+    name: "Lettering phrases",
+    body: "Type up to three phrases. Use a line break to start a new line. Leave a field empty to use the suggested words for your link. These words are decoration; Content is what the code opens.",
+  },
+  "lettering-look": {
+    name: "Lettering details",
+    body: "Underlines draw a wobbly line under each phrase. Small doodles fill spare gaps with hearts, stars, flowers and other line drawings.",
+  },
   poster: {
     name: "Poster frame",
     body: "Places your code on a printable page with a headline and call to action. Long text is made smaller to fit. The finished poster is scan-checked.",

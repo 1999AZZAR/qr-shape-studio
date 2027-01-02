@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { solve, type Art } from "./engine/index.js";
+import { search, solve, type Art, type SearchJob } from "./engine/index.js";
 import {
   canDraw,
+  defaultLetteringWords,
   defaultMessage,
   modulesOf,
   normalizeQRText,
   renderArtSvg,
 } from "./generate";
+import { decode, rasterize } from "../../test/decode";
 import { improvement, MIN_STEPS, PATIENCE } from "./engine/search.js";
 import { renderQArtSvg } from "../qart";
-import { decode, rasterize } from "../../test/decode";
 
 describe("doodle engine payload preservation", () => {
   it.each([
@@ -109,4 +110,49 @@ describe("doodle variants", () => {
     expect(svg).toContain('viewBox="-3 -3 27 27"');
     expect(svg).toContain('stroke="#1c3aa9"');
   });
+});
+
+describe("lettering doodle mechanism", () => {
+  const seed = (start: number) => {
+    let state = start >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    };
+  };
+
+  it("suggests phrases from a link and from plain text", () => {
+    expect(defaultLetteringWords("https://example.com/some/long/path")).toEqual({
+      top: "HI THERE\nSCAN ME",
+      mid: "come visit\nexample.com",
+      bot: "have fun\nsee you",
+    });
+    expect(defaultLetteringWords("hello").top).toBe("Hi!\nSCAN\nME");
+  });
+
+  it.each([
+    ["https://example.com/Path/To/Page?Token=AbC", true, true],
+    ["https://glassgallery.my.id", false, true],
+  ])("writes lettering that scans for %s", async (text, underline, doodles) => {
+    const words = defaultLetteringWords(text);
+    const job: SearchJob = {
+      text,
+      message: "",
+      look: "doodle",
+      mechanism: "lettering",
+      lettering: { ...words, underline, doodles },
+      ms: 100,
+      rush: 100,
+    };
+    const pages = await search(job, () => true, () => false, seed(7));
+    expect(pages.length).toBeGreaterThan(0);
+    const art = pages[0];
+    expect(art.size).toBeGreaterThan(20);
+    if (!doodles) {
+      expect(art.doodles).toHaveLength(0);
+    }
+    const modules = modulesOf(art);
+    const svg = renderArtSvg(art, "#000000", modules * 10);
+    expect(decode(rasterize(svg, modules * 10))).toBe(text);
+  }, 15000);
 });

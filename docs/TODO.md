@@ -1,6 +1,6 @@
 # Roadmap & TODOs
 
-Completed in the current build: finder/eye shapes, input debouncing, logo plate toggle and overlap cleanup, gradients, distinct eye colours, solid/linear/radial fill, custom colour pickers and hex input, all six styles, poster frame, scan gate, accessible help popovers, PWA/offline shell, SEO metadata/404/CLS, export safety, encoder cache, scannability tests and CI.
+Completed in the current build: finder/eye shapes, input debouncing, logo plate toggle and overlap cleanup, gradients, distinct eye colours, solid/linear/radial fill, custom colour pickers and hex input, all styles, including Doodle lettering and Topography, poster frame, scan gate, accessible help popovers, PWA/offline shell, SEO metadata/404/CLS, export safety, encoder cache, scannability tests and CI.
 
 ## Future enhancements
 
@@ -11,4 +11,4 @@ Completed in the current build: finder/eye shapes, input debouncing, logo plate 
 - [ ] **Doodle candidate preview** — show the best candidate while searching and pre-warm the worker on Doodle/Icons hover/focus; measure on low-end hardware.
 - [ ] **Additional guides** — print-size, logo safety and halftone guides with working examples; Indonesian interface/localisation with reciprocal `hreflang`.
 - [ ] **Hosting follow-ups** — HSTS in shared-caddy for this host; accurate sitemap `lastmod` in the hub Worker; Search Console setup and GlassGallery projects link.
-- [ ] **Doodle QR permission** — confirm redistribution permission with the Doodle QR author.
+- [x] **Doodle QR licence** — upstream [iarmankhan/doodle-qr](https://github.com/iarmankhan/doodle-qr) is MIT licensed; credits updated.

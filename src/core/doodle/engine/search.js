@@ -3,6 +3,7 @@ import { breathe } from './common.js';
 import { sizesFor } from './words.js';
 import { begin, improve, finish } from './doodle-page.js';
 import { search as searchIcons } from './icon-page.js';
+import { searchLettering } from './lettering.js';
 
 const DRAFTING = 0.3; // share of the time spent on first drafts; the rest goes into improving the best one
 const HEAT = 9; // how much worse a page may get for a while, in points
@@ -29,7 +30,9 @@ const randomSeed = () => Math.floor(Math.random() * 2 ** 32);
  * @returns {Promise<object[]>} the best page found, if any
  */
 async function search(job, wanted, hurried, seed = randomSeed) {
-  return (job.look === 'icons' ? searchIcons : searchDoodles)(job, wanted, hurried, seed);
+  if (job.look === 'icons') return searchIcons(job, wanted, hurried, seed);
+  if (job.mechanism === 'lettering') return searchLettering(job, wanted, hurried, seed);
+  return searchDoodles(job, wanted, hurried, seed);
 }
 
 async function searchDoodles({ text, message, ms, rush }, wanted, hurried, seed) {

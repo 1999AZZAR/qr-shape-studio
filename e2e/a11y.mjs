@@ -82,28 +82,28 @@ async function auditHelp(page, label, { interact }) {
     check(!overlaps, `${tag}: panel covers trigger`);
     check((await trigger.getAttribute("aria-expanded")) === "true", `${tag}: expanded true`);
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(30);
+    await page.waitForTimeout(80);
     check((await openPanels(page)) === 0, `${tag}: Escape closes`);
     check((await trigger.getAttribute("aria-expanded")) === "false", `${tag}: expanded false`);
     check(await trigger.evaluate((node) => node === document.activeElement), `${tag}: focus on trigger after Escape`);
 
     if (interact) {
       await page.keyboard.press("Space");
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(60);
       check((await openPanels(page)) === 1, `${tag}: Space opens`);
       await panel.click();
       check((await openPanels(page)) === 1, `${tag}: click inside keeps open`);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(80);
       check(await trigger.evaluate((node) => node === document.activeElement), `${tag}: Escape after inner click`);
       await page.keyboard.press("Space");
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(60);
       await page.keyboard.press("Tab");
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(60);
       check((await openPanels(page)) === 0, `${tag}: Tab away closes`);
       await trigger.click();
       await page.mouse.click(2, 2);
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(60);
       check((await openPanels(page)) === 0, `${tag}: outside click closes`);
     }
   }
@@ -120,7 +120,7 @@ async function auditHelp(page, label, { interact }) {
 const counts = {};
 for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]) {
   const page = await open({ width, height });
-  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons"]) {
+  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons", "Topography"]) {
     await variant(page, name);
     await expandAll(page);
     if (name === "Classic") {
@@ -134,6 +134,9 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
       // Doodle generation is random and may legitimately give up; the help must work either way.
       await page.locator(".svg-canvas, .error-state:not(:has-text('Drawing'))").first().waitFor({ timeout: 120000 });
     }
+    if (name === "Topography") {
+      await page.locator(".scan-badge.pass, .scan-badge.fail").waitFor({ timeout: 60000 });
+    }
     await page.waitForTimeout(600);
     counts[`${width} ${name}`] = await auditHelp(page, `${width} ${name}`, { interact: width === 1440 && name === "Classic" });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -146,6 +149,63 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
     }
   }
   if (SHOTS_DIR) await page.screenshot({ path: join(SHOTS_DIR, `full-${width}.png`), fullPage: true });
+  await page.context().close();
+}
+
+// Doodle lettering mechanism and the Topography style.
+{
+  const page = await open();
+  await expandAll(page);
+  await variant(page, "Doodle");
+  await page.getByRole("group", { name: "Mechanism" }).getByRole("button", { name: "Lettering", exact: true }).click();
+  check((await verdict(page)) === "pass", "lettering default scans");
+  await page.waitForTimeout(300);
+  const beforeLettering = await page.locator(".svg-canvas").innerHTML();
+  await page.locator("#lettering-top").fill("HELLO\nWORLD");
+  await page.locator("#lettering-mid").fill("custom words\nfor this code");
+  await page.locator("#lettering-bot").fill("thank\nyou");
+  await page.locator("#lettering-underline").uncheck();
+  check((await verdict(page)) === "pass", "lettering custom phrases scan");
+  await page.waitForTimeout(300);
+  check((await page.locator(".svg-canvas").innerHTML()) !== beforeLettering, "lettering phrases redraw");
+  await page.locator("#lettering-doodles").uncheck();
+  check((await verdict(page)) === "pass", "lettering without doodles scans");
+  await page.locator(".help-trigger:visible").count().then((count) => check(count <= 7, "lettering help stays quiet"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const letterOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(letterOverflow <= 0, `lettering mobile overflow ${letterOverflow}`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("group", { name: "Mechanism" }).getByRole("button", { name: "Marker page", exact: true }).click();
+  check((await verdict(page)) === "pass", "marker mechanism comes back");
+  await page.context().close();
+}
+{
+  const page = await open();
+  await expandAll(page);
+  await variant(page, "Topography");
+  check((await verdict(page)) === "pass", "topography default scans");
+  await page.waitForTimeout(300);
+  const beforeTerrain = await page.locator(".svg-canvas").innerHTML();
+  await button(page, "Shuffle").click();
+  check((await verdict(page)) === "pass", "topography shuffle scans");
+  await page.waitForTimeout(300);
+  check((await page.locator(".svg-canvas").innerHTML()) !== beforeTerrain, "topography shuffle changes the terrain");
+  await frame(page, "Portrait");
+  check((await verdict(page)) === "pass", "topography poster scans");
+  const downloads = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await button(page, "Download SVG").click();
+  await page.waitForTimeout(200);
+  await button(page, "Download PNG").click();
+  await page.waitForTimeout(800);
+  check(downloads.includes("qr-topography-poster-glassgallery.my.id.svg"), "topography SVG export name");
+  check(downloads.includes("qr-topography-poster-glassgallery.my.id.png"), "topography PNG export name");
+  await frame(page, "None");
+  await page.getByLabel("Ink", { exact: true }).fill("#0f3d2e");
+  await page.getByLabel("Paper", { exact: true }).fill("#f4f1e8");
+  check((await verdict(page)) === "pass", "topography custom ink and paper scan");
+  const topoSvg = await page.locator(".svg-canvas").innerHTML();
+  check(topoSvg.includes("#0f3d2e") && topoSvg.includes("#f4f1e8"), "topography applies chosen colours");
   await page.context().close();
 }
 

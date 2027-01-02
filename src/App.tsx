@@ -30,18 +30,23 @@ import pixelThumb from "./assets/thumbs/pixel.webp";
 import halftoneThumb from "./assets/thumbs/halftone.webp";
 import doodleThumb from "./assets/thumbs/doodle.webp";
 import iconsThumb from "./assets/thumbs/icons.webp";
+import topographyThumb from "./assets/thumbs/topography.webp";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
+import { generateTopography, type TopographyResult } from "./core/topography";
 import { writable } from "./core/doodle/engine/index.js";
 import {
   ART_INKS,
   ART_ROUNDS,
+  defaultLetteringWords,
   defaultMessage,
   generateArt,
   hostOf,
   normalizeQRText,
   renderArtSvg,
   type GeneratedArt,
+  type LetteringOptions,
+  type LetteringWords,
 } from "./core/doodle/generate";
 import { contrastRatio, contrastWarning } from "./core/scan/contrast";
 import { useAnnouncement } from "./hooks/useAnnouncement";
@@ -55,8 +60,14 @@ const VARIANTS: Array<{ value: Variant; label: string; detail: string; thumb: st
   { value: "fluid", label: "Fluid", detail: "Connected modules with rounded joins.", thumb: fluidThumb },
   { value: "pixel", label: "Pixel Art", detail: "Your image solved into the modules. Needs an image.", thumb: pixelThumb },
   { value: "halftone", label: "Halftone", detail: "Your photo as texture. Needs an image.", thumb: halftoneThumb },
-  { value: "doodle", label: "Doodle", detail: "Hand-drawn marker page.", thumb: doodleThumb },
+  { value: "doodle", label: "Doodle", detail: "Hand-drawn marker page or lettering.", thumb: doodleThumb },
   { value: "icons", label: "Icons", detail: "A grid of flat-colour icons.", thumb: iconsThumb },
+  { value: "topography", label: "Topography", detail: "Contour map sheet solved around your link.", thumb: topographyThumb },
+];
+
+const DOODLE_MECHANISMS: Array<{ value: "marker" | "lettering"; label: string }> = [
+  { value: "marker", label: "Marker page" },
+  { value: "lettering", label: "Lettering" },
 ];
 
 const ERROR_LEVELS: Array<{ value: ErrorCorrection; label: string; detail: string }> = [
@@ -289,6 +300,10 @@ export function App() {
   const [logoBackgroundColor, setLogoBackgroundColor] = useState("#FFFFFF");
   const [logoShowPlate, setLogoShowPlate] = useState(true);
   const [message, setMessage] = useState("");
+  const [doodleMechanism, setDoodleMechanism] = useState<"marker" | "lettering">("marker");
+  const [lettering, setLettering] = useState<LetteringWords>({ top: "", mid: "", bot: "" });
+  const [letteringUnderline, setLetteringUnderline] = useState(true);
+  const [letteringDoodles, setLetteringDoodles] = useState(true);
   const [ink, setInk] = useState<string>(ART_INKS[0].value);
   const [iconFill, setIconFill] = useState("#ffd65c");
   const [shuffleNonce, setShuffleNonce] = useState(0);
@@ -313,6 +328,8 @@ export function App() {
   const [halftoneArt, setHalftoneArt] = useState<(HalftoneResult & { key: string }) | null>(null);
   const [artResult, setArtResult] = useState<(GeneratedArt & { key: string }) | null>(null);
   const [artGenerating, setArtGenerating] = useState(false);
+  const [topographyResult, setTopographyResult] = useState<(TopographyResult & { key: string }) | null>(null);
+  const [topographyBusy, setTopographyBusy] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logoAsset = useImageAsset(MAX_LOGO_BYTES, () => setErrorCorrection("H"));
@@ -375,16 +392,30 @@ export function App() {
 
   const [debouncedData, setDebouncedData] = useState(data);
   const [debouncedMessage, setDebouncedMessage] = useState(message);
+  const [debouncedLettering, setDebouncedLettering] = useState(lettering);
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedData(data);
       setDebouncedMessage(message);
+      setDebouncedLettering(lettering);
     }, 300);
     return () => clearTimeout(handler);
-  }, [data, message]);
+  }, [data, message, lettering]);
 
   const imageBackground = backgroundColor;
   const normalizedData = normalizeQRText(debouncedData);
+  const suggestedLettering = useMemo(() => defaultLetteringWords(normalizedData), [normalizedData]);
+  const letteringOptions = useMemo<LetteringOptions>(
+    () => ({
+      top: debouncedLettering.top.trim() || suggestedLettering.top,
+      mid: debouncedLettering.mid.trim() || suggestedLettering.mid,
+      bot: debouncedLettering.bot.trim() || suggestedLettering.bot,
+      underline: letteringUnderline,
+      doodles: letteringDoodles,
+    }),
+    [debouncedLettering, letteringUnderline, letteringDoodles, suggestedLettering],
+  );
+  const letteringKey = `${letteringOptions.top}\u0001${letteringOptions.mid}\u0001${letteringOptions.bot}\u0001${letteringOptions.underline}\u0001${letteringOptions.doodles}`;
   const effectiveFinderColor = eyesMatchForeground ? foreground : finderColor;
 
   const customPathProblem = customPathError(customPathInput);
@@ -707,6 +738,9 @@ export function App() {
     };
   }, [variant, normalizedData, imageSrc, halftoneStrength, imageContrast, imageInvert, halftoneKey]);
 
+  const usesLettering = variant === "doodle" && doodleMechanism === "lettering";
+  const artKey = `${variant}\u0000${normalizedData}\u0000${usesLettering ? "" : debouncedMessage}\u0000${shuffleNonce}\u0000${usesLettering ? letteringKey : ""}`;
+
   useEffect(() => {
     if (variant !== "doodle" && variant !== "icons") {
       return;
@@ -718,7 +752,7 @@ export function App() {
       setError("Enter a link or some text to generate a QR code.");
       return;
     }
-    const key = `${variant}\u0000${normalizedData}\u0000${debouncedMessage}\u0000${shuffleNonce}`;
+    const key = artKey;
     const cached = artCacheRef.current[variant];
     if (cached && cached.key === key) {
       setArtResult({ ...cached.result, key });
@@ -737,6 +771,8 @@ export function App() {
       text: normalizedData,
       message: debouncedMessage,
       look: variant,
+      mechanism: variant === "doodle" ? doodleMechanism : "marker",
+      lettering: usesLettering ? letteringOptions : undefined,
       signal: controller.signal,
       onProgress: (progress) => {
         if (!controller.signal.aborted) {
@@ -778,7 +814,52 @@ export function App() {
         artControllerRef.current = null;
       }
     };
-  }, [variant, normalizedData, debouncedMessage, shuffleNonce]);
+  }, [variant, normalizedData, debouncedMessage, shuffleNonce, doodleMechanism, usesLettering, letteringKey, letteringOptions, artKey]);
+
+  useEffect(() => {
+    if (variant !== "topography") {
+      return;
+    }
+    if (!normalizedData) {
+      setTopographyResult(null);
+      setTopographyBusy(false);
+      setError("Enter a link or some text to generate a QR code.");
+      return;
+    }
+    const key = JSON.stringify([normalizedData, foreground, backgroundColor, shuffleNonce]);
+    let cancelled = false;
+    setTopographyBusy(true);
+    setError(null);
+    const timer = setTimeout(() => {
+      if (cancelled) {
+        return;
+      }
+      try {
+        const result = generateTopography({
+          data: normalizedData,
+          seed: shuffleNonce + 1,
+          ink: foreground,
+          paper: backgroundColor,
+          size: 1024,
+        });
+        if (!cancelled) {
+          setTopographyResult({ ...result, key });
+          setTopographyBusy(false);
+          setError(null);
+        }
+      } catch (unknownError: unknown) {
+        if (!cancelled) {
+          setTopographyResult(null);
+          setTopographyBusy(false);
+          setError(unknownError instanceof Error ? friendlyError(unknownError.message) : "Unable to build Topography");
+        }
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [variant, normalizedData, foreground, backgroundColor, shuffleNonce]);
 
   const artSvg = useMemo(
     () =>
@@ -795,9 +876,17 @@ export function App() {
     () => (halftoneArt ? renderHalftoneSvg(halftoneArt.subcells, foreground, imageBackground, size) : ""),
     [halftoneArt, foreground, imageBackground, size],
   );
+  const topographySvg = useMemo(
+    () =>
+      topographyResult
+        ? topographyResult.svg.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`)
+        : "",
+    [topographyResult, size],
+  );
 
-  const contentSynced = debouncedData === data && debouncedMessage === message;
-  const artKey = `${variant}\u0000${normalizedData}\u0000${debouncedMessage}\u0000${shuffleNonce}`;
+  const letteringSynced =
+    variant !== "doodle" || doodleMechanism !== "lettering" || JSON.stringify(lettering) === JSON.stringify(debouncedLettering);
+  const contentSynced = debouncedData === data && debouncedMessage === message && letteringSynced;
   const square = { width: size, height: size };
 
   const baseOutput: OutputView | null = (() => {
@@ -854,6 +943,18 @@ export function App() {
               text: artResult.text,
             }
           : null;
+      case "topography":
+        return topographyResult && topographySvg && topographyResult.text === normalizedData
+          ? {
+              ...square,
+              current: topographyResult.key === JSON.stringify([normalizedData, foreground, backgroundColor, shuffleNonce]),
+              svg: topographySvg,
+              scanSvg: topographySvg,
+              scanModules: topographyResult.modules,
+              displayModules: topographyResult.codeModules,
+              text: topographyResult.text,
+            }
+          : null;
     }
   })();
 
@@ -891,7 +992,9 @@ export function App() {
       ? artGenerating
       : variant === "pixel" || variant === "halftone"
         ? imageBusy
-        : false;
+        : variant === "topography"
+          ? topographyBusy
+          : false;
 
   const scanStatus = useScanGate(
     output?.scanSvg ?? "",
@@ -902,6 +1005,7 @@ export function App() {
 
   const usesModules = variant === "classic" || variant === "fluid";
   const isArt = variant === "doodle" || variant === "icons";
+  const isTopo = variant === "topography";
   const codeColors = usesModules
     ? gradient
       ? [gradient.from, gradient.to, effectiveFinderColor]
@@ -1091,15 +1195,17 @@ export function App() {
     }
   };
 
-  const drawingLabel = needsImage
-    ? "Processing image…"
-    : artAttempt
-      ? `Drawing… attempt ${artAttempt} of ${ART_ROUNDS}`
-      : "Drawing…";
+  const drawingLabel = isTopo
+    ? "Surveying terrain…"
+    : needsImage
+      ? "Processing image…"
+      : artAttempt
+        ? `Drawing… attempt ${artAttempt} of ${ART_ROUNDS}`
+        : "Drawing…";
   const stopped = error === DRAWING_STOPPED;
   const checking = Boolean(output) && !drawing && !error && (stale || scanStatus === "checking");
   const verdict: { tone: "pass" | "fail" | "checking"; label: string } = drawing
-    ? { tone: "checking", label: needsImage ? "Processing…" : "Drawing…" }
+    ? { tone: "checking", label: isTopo ? "Surveying…" : needsImage ? "Processing…" : "Drawing…" }
     : fieldError
       ? { tone: "fail", label: `Fix the ${fieldError.label} field` }
       : stopped
@@ -1136,7 +1242,9 @@ export function App() {
   const statusMessage = fieldError
     ? `${fieldError.label}: ${fieldError.message}`
     : drawing
-      ? `Drawing ${variant}${artAttempt ? `, attempt ${artAttempt} of ${ART_ROUNDS}` : ""}`
+      ? isTopo
+        ? "Surveying topography terrain"
+        : `Drawing ${variant}${artAttempt ? `, attempt ${artAttempt} of ${ART_ROUNDS}` : ""}`
       : error ?? (missingImage ? missingImageMessage : stale ? null : scanMessage);
   // A lingering upload error must not silence later status changes.
   const liveMessage = useAnnouncement(
@@ -1294,7 +1402,7 @@ export function App() {
         </div>
 
         <div className="layout">
-          <section className={isArt ? "panel preview-panel with-tools" : "panel preview-panel"} aria-labelledby="preview-heading">
+          <section className={isArt || isTopo ? "panel preview-panel with-tools" : "panel preview-panel"} aria-labelledby="preview-heading">
             <h2 className="sr-only" id="preview-heading" ref={previewHeadingRef} tabIndex={-1}>
               Preview
             </h2>
@@ -1337,7 +1445,7 @@ export function App() {
               ) : error ? (
                 <div className={stopped ? "error-state neutral" : "error-state"}>
                   <p>{error}</p>
-                  {isArt && !stopped ? (
+                  {(isArt || isTopo) && !stopped ? (
                     <button
                       className="secondary-button"
                       type="button"
@@ -1391,7 +1499,7 @@ export function App() {
               ) : null}
             </div>
 
-            {isArt ? (
+            {isArt || isTopo ? (
               <div className="art-tools">
                 <button
                   ref={shuffleRef}
@@ -1551,8 +1659,18 @@ export function App() {
 
             <Section
               {...sectionProps("style")}
-              title={isArt ? "Drawing" : needsImage ? "Detail" : "Shape"}
-              summary={variant === "classic" ? `${capitalise(shape)} dots, ${finderShape} eyes` : undefined}
+              title={isArt ? "Drawing" : isTopo ? "Terrain" : needsImage ? "Detail" : "Shape"}
+              summary={
+                variant === "classic"
+                  ? `${capitalise(shape)} dots, ${finderShape} eyes`
+                  : variant === "doodle"
+                    ? doodleMechanism === "lettering"
+                      ? "Lettering"
+                      : "Marker page"
+                    : isTopo
+                      ? "Contour map"
+                      : undefined
+              }
             >
               {variant === "classic" ? (
                 <>
@@ -1641,22 +1759,94 @@ export function App() {
                 />
               ) : null}
               {isArt ? (
-                <div className="field-group">
-                  <FieldHead help="message">
-                    <label htmlFor="qr-message">Message on the code</label>
-                  </FieldHead>
-                  <input
-                    id="qr-message"
-                    type="text"
-                    maxLength={44}
-                    value={message}
-                    placeholder={messagePlaceholder}
-                    onChange={(event) => setMessage(event.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  {messageNote ? <p className="field-note">{messageNote}</p> : null}
-                </div>
+                <>
+                  {variant === "doodle" ? (
+                    <Segmented
+                      title="Mechanism"
+                      help="doodle-mechanism"
+                      options={DOODLE_MECHANISMS}
+                      value={doodleMechanism}
+                      onChange={setDoodleMechanism}
+                    />
+                  ) : null}
+                  {usesLettering ? (
+                    <div className="field-group">
+                      <FieldHead help="lettering-words">
+                        <span>Phrases</span>
+                      </FieldHead>
+                      <div className="lettering-fields">
+                        {(
+                          [
+                            ["top", "Top", "Between the top corners"],
+                            ["mid", "Middle", "Full-width middle"],
+                            ["bot", "Bottom right", "Beside the lower corner"],
+                          ] as const
+                        ).map(([key, label, hint]) => (
+                          <div className="field-group" key={key}>
+                            <label htmlFor={`lettering-${key}`}>
+                              {label} <small className="field-hint">{hint}</small>
+                            </label>
+                            <textarea
+                              id={`lettering-${key}`}
+                              rows={key === "mid" ? 3 : 2}
+                              maxLength={80}
+                              value={lettering[key]}
+                              placeholder={suggestedLettering[key]}
+                              onChange={(event) =>
+                                setLettering((previous) => ({ ...previous, [key]: event.target.value }))
+                              }
+                              spellCheck={false}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <fieldset className="field-group bare">
+                        <GroupHead title="Lettering details" help="lettering-look" />
+                        <label className="check-row">
+                          <input
+                            id="lettering-underline"
+                            type="checkbox"
+                            checked={letteringUnderline}
+                            onChange={(event) => setLetteringUnderline(event.target.checked)}
+                          />
+                          Underline the words
+                        </label>
+                        <label className="check-row">
+                          <input
+                            id="lettering-doodles"
+                            type="checkbox"
+                            checked={letteringDoodles}
+                            onChange={(event) => setLetteringDoodles(event.target.checked)}
+                          />
+                          Fill gaps with small doodles
+                        </label>
+                      </fieldset>
+                    </div>
+                  ) : (
+                    <div className="field-group">
+                      <FieldHead help="message">
+                        <label htmlFor="qr-message">Message on the code</label>
+                      </FieldHead>
+                      <input
+                        id="qr-message"
+                        type="text"
+                        maxLength={44}
+                        value={message}
+                        placeholder={messagePlaceholder}
+                        onChange={(event) => setMessage(event.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      {messageNote ? <p className="field-note">{messageNote}</p> : null}
+                    </div>
+                  )}
+                </>
+              ) : null}
+              {isTopo ? (
+                <p className="field-note">
+                  The contour lines are solved around your link, so the map changes with the content. Use Shuffle above the
+                  preview to survey another terrain.
+                </p>
               ) : null}
             </Section>
 
@@ -1697,7 +1887,7 @@ export function App() {
                   </div>
                   <ColorField
                     id={needsImage ? "image-foreground" : "foreground"}
-                    label="Foreground"
+                    label={isTopo ? "Ink" : "Foreground"}
                     value={foreground}
                     onChange={setForeground}
                     {...colorProps}
@@ -1713,11 +1903,11 @@ export function App() {
                       onChange={setBackgroundMode}
                     />
                   ) : null}
-                  {needsImage || backgroundMode === "colored" ? (
+                  {needsImage || isTopo || backgroundMode === "colored" ? (
                     <>
                       <ColorField
                         id={needsImage ? "image-background" : "background"}
-                        label="Background"
+                        label={isTopo ? "Paper" : "Background"}
                         value={backgroundColor}
                         onChange={setBackgroundColor}
                         {...colorProps}

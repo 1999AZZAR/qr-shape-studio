@@ -33,10 +33,23 @@ export interface GeneratedArt {
   modules: number;
 }
 
+export interface LetteringWords {
+  top: string;
+  mid: string;
+  bot: string;
+}
+
+export interface LetteringOptions extends LetteringWords {
+  underline?: boolean;
+  doodles?: boolean;
+}
+
 export interface GenerateArtOptions {
   text: string;
   message?: string;
   look: Look;
+  mechanism?: "marker" | "lettering";
+  lettering?: LetteringOptions;
   signal?: AbortSignal;
   onProgress?: (progress: ArtProgress) => void;
 }
@@ -53,6 +66,34 @@ export function hostOf(text: string): string {
   } catch {
     return "";
   }
+}
+
+/** Phrases suggested for the hand-lettered mechanism, written from the link. */
+export function defaultLetteringWords(text: string): LetteringWords {
+  const normalized = normalizeQRText(text);
+  const host = hostOf(normalized);
+  const big = host.length > 13 || normalized.length > 25;
+  const top = big ? "HI THERE\nSCAN ME" : "Hi!\nSCAN\nME";
+  let mid: string;
+  if (host) {
+    mid = `come visit\n${host}`;
+  } else {
+    const words = normalized.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let line = "";
+    for (const word of words) {
+      if (line && `${line} ${word}`.length > 14) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = line ? `${line} ${word}` : word;
+      }
+    }
+    if (line) lines.push(line);
+    mid = lines.slice(0, 3).join("\n") || "scan me";
+  }
+  const bot = big ? "have fun\nsee you" : "have\nfun";
+  return { top, mid, bot };
 }
 
 export function defaultMessage(text: string, look: Look): string {
@@ -195,6 +236,8 @@ export async function generateArt({
   text: rawText,
   message: rawMessage = "",
   look,
+  mechanism = "marker",
+  lettering: rawLettering,
   signal,
   onProgress,
 }: GenerateArtOptions): Promise<GeneratedArt> {
@@ -212,8 +255,21 @@ export async function generateArt({
     );
   }
 
-  const message = writable(rawMessage.trim()) || defaultMessage(text, look);
-  const userProvidedMessage = rawMessage.trim().length > 0;
+  const lettered = look === "doodle" && mechanism === "lettering";
+  const suggested = defaultLetteringWords(text);
+  const lettering = lettered
+    ? {
+        top: rawLettering?.top?.trim() || suggested.top,
+        mid: rawLettering?.mid?.trim() || suggested.mid,
+        bot: rawLettering?.bot?.trim() || suggested.bot,
+        underline: rawLettering?.underline !== false,
+        doodles: rawLettering?.doodles !== false,
+      }
+    : undefined;
+  const message = lettered ? "" : writable(rawMessage.trim()) || defaultMessage(text, look);
+  const userProvidedMessage = lettered
+    ? Boolean(rawLettering?.top.trim() || rawLettering?.mid.trim() || rawLettering?.bot.trim())
+    : rawMessage.trim().length > 0;
   let fallbackPage: { art: Art; modules: number } | null = null;
 
   for (let round = 0; round < ART_ROUNDS; round += 1) {
@@ -226,6 +282,8 @@ export async function generateArt({
       text,
       message,
       look,
+      mechanism: lettered ? "lettering" : undefined,
+      lettering,
       ms: round === 0 ? budget.first : budget.rush,
       rush: budget.rush,
     };

@@ -1,10 +1,21 @@
 export type Look = 'doodle' | 'icons';
 export type Point = [x: number, y: number];
 
+export interface LetteringConfig {
+  top: string;
+  mid: string;
+  bot: string;
+  underline?: boolean;
+  doodles?: boolean;
+}
+
 export interface SearchJob {
   text: string;
   message: string;
   look: Look;
+  /** Second Doodle mechanism: hand-lettered phrases and line drawings instead of the marker page. */
+  mechanism?: 'marker' | 'lettering';
+  lettering?: LetteringConfig;
   /** Time budget in milliseconds. */
   ms: number;
   /** Budget that replaces `ms` once `hurried()` returns true. */
