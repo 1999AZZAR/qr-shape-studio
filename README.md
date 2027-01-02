@@ -65,7 +65,7 @@ The development server listens on http://127.0.0.1:5173/.
 ## Testing and verification
 
 ```sh
-npm test          # Vitest: 170 tests across renderer, cache, export, PWA, doodle and topography scannability
+npm test          # Vitest: 171 tests across renderer, cache, export, PWA, doodle and topography scannability
 npm run build     # tsc + Vite production build
 npm audit         # expect 0 vulnerabilities
 ```

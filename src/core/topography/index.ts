@@ -15,19 +15,34 @@ export interface TopographyResult {
   modules: number;
   /** QR symbol width in modules. */
   codeModules: number;
+  /** Height / width ratio of the map sheet. */
+  aspect: number;
   seed: number;
   version: number;
 }
 
-const PAD_X = 12;
-const PAD_Y = 9;
+const PADDING_X = 16;
+const PADDING_Y = 7;
 const TRIM = 2;
-const FINE = 3;
-const THIN = 0.24;
-const THICK = 0.33;
-const QUIET = 4.15;
-const BORDER = 2.5;
-const MAX_VERSION = 8;
+const BORDER = 3;
+const LEGEND_GAP = 1.2;
+const LEGEND_HEIGHT = 6.2;
+const FINE = 6;
+const THIN = 0.17;
+const THICK = 0.25;
+const QUIET_CLEAR = 1;
+const MAX_VERSION = 7;
+
+const DARK = 1;
+const LIGHT = 2;
+const SET = 3;
+const LOW = 0.34;
+const STEEP = 0.58;
+const KNOT = 5;
+const CLIFF = 12;
+const KEEP = 0.8;
+const SLOPE = 1.5;
+const ROUNDS = 5;
 
 function escapeXml(value: string): string {
   return value
@@ -47,17 +62,38 @@ function hashText(text: string): number {
   return hash >>> 0;
 }
 
-function seededRandom(seed: number): () => number {
+interface Random {
+  next(): number;
+  normal(): number;
+  int(limit: number): number;
+}
+
+function seededRandom(seed: number): Random {
   let state = seed >>> 0;
-  return () => {
+  const next = () => {
     state = (state + 0x6d2b79f5) | 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  return {
+    next,
+    normal: () => (next() + next() + next() - 1.5) * 1.4,
+    int: (limit) => Math.floor(next() * limit),
+  };
 }
 
-const fixed = (value: number) => value.toFixed(2);
+const f = (value: number) => value.toFixed(2);
+
+function discPath(points: Array<[number, number]>, radius: number): string {
+  const diameter = radius * 2;
+  return points
+    .map(
+      ([x, y]) =>
+        `M${f(x - radius)} ${f(y)}a${radius} ${radius} 0 1 0 ${f(diameter)} 0a${radius} ${radius} 0 1 0 ${f(-diameter)} 0`,
+    )
+    .join("");
+}
 
 interface Contour {
   level: number;
@@ -73,63 +109,258 @@ interface Segment {
   radius: number;
 }
 
-function catmullRom(a: number, b: number, c: number, d: number, t: number): number {
-  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-}
+function buildBaseTerrain(width: number, height: number, random: Random): Float64Array {
+  const terrain = new Float64Array(width * height);
+  const left = random.next() < 0.5;
+  const peakX = left
+    ? PADDING_X * (0.3 + 0.35 * random.next())
+    : width - PADDING_X * (0.3 + 0.35 * random.next());
+  const peakY = height * (0.2 + 0.6 * random.next());
+  const lift = random.next();
+  const waves = Array.from({ length: 9 }, (_, index) => {
+    const angle = random.next() * Math.PI * 2;
+    const frequency = 0.1 + 0.09 * index;
+    return {
+      x: Math.cos(angle) * frequency,
+      y: Math.sin(angle) * frequency,
+      phaseX: random.next() * Math.PI * 2,
+      phaseY: random.next() * Math.PI * 2,
+      amplitude: 0.26 / frequency / (1 + index * 0.12),
+    };
+  });
+  const spurs = [3, 5, 8, 13].map((frequency, index) => ({
+    frequency,
+    phase: random.next() * Math.PI * 2,
+    amplitude: [0.05, 0.05, 0.045, 0.03][index] * (0.7 + 0.6 * random.next()),
+  }));
 
-function terrainField(
-  width: number,
-  height: number,
-  matrix: boolean[][],
-  seed: number,
-): { samples: Float64Array; columns: number; rows: number } {
-  const random = seededRandom(seed);
-  const phase = [random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2];
-  const hills = [
-    [width * (0.08 + random() * 0.08), height * (0.15 + random() * 0.12), 2.2 + random() * 1.2, 0.16 + random() * 0.05],
-    [width * (0.82 + random() * 0.1), height * (0.75 + random() * 0.14), 2.4 + random() * 1.4, 0.15 + random() * 0.05],
-  ];
-  const base = Array.from({ length: height }, () => new Float64Array(width));
-  const slope = 0.58 + random() * 0.1;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const gx = x + 0.5 - PAD_X;
-      const gy = y + 0.5 - PAD_Y;
-      let value =
-        slope * gx +
-        0.34 * gy +
-        0.4 * Math.sin(x * 0.27 + phase[0]) * Math.cos(y * 0.21 + phase[1]) +
-        0.26 * Math.sin((x + y) * 0.13 + phase[2]);
-      for (const [hx, hy, amplitude, frequency] of hills) {
-        const dx = x - hx;
-        const dy = y - hy;
-        value += amplitude * Math.exp(-(dx * dx + dy * dy) * frequency * 0.18);
+      let u = x - peakX;
+      let v = (y - peakY) * 1.15;
+      for (const wave of waves) {
+        const phase = wave.x * x + wave.y * y;
+        u += wave.amplitude * Math.sin(phase + wave.phaseX);
+        v += wave.amplitude * Math.sin(phase + wave.phaseY);
       }
-      base[y][x] = value + 14;
+      const distance = Math.sqrt(u * u + v * v + 4);
+      const angle = Math.atan2(v, u);
+      const outside = Math.max(
+        PADDING_X - x,
+        x - width + PADDING_X + 1,
+        PADDING_Y - y,
+        y - height + PADDING_Y + 1,
+      );
+      const calm = 0.35 + 0.75 * Math.max(0, Math.min(1, outside / 6));
+      let roughness = 1;
+      for (const spur of spurs) {
+        const c = Math.sin(spur.frequency * angle + spur.phase + distance * 0.05);
+        roughness +=
+          calm *
+          spur.amplitude *
+          (1 - 2 * Math.sqrt(c * c + 0.03)) *
+          Math.min(1, distance / 7);
+      }
+      terrain[y * width + x] = 20 + lift - STEEP * distance * roughness;
     }
   }
-  const field = base.map((row) => Float64Array.from(row));
-  const n = matrix.length;
-  const jitterPhase = random() * Math.PI * 2;
-  for (let y = 0; y < n; y += 1) {
-    for (let x = 0; x < n; x += 1) {
-      const bx = x + PAD_X;
-      const by = y + PAD_Y;
-      const jitter = 0.22 * Math.sin(x * 1.9 + y * 2.7 + jitterPhase);
-      const value = base[by][bx] + jitter;
-      field[by][bx] = matrix[y][x] ? Math.round(value) : Math.floor(value) + 0.5;
-    }
-  }
+  return terrain;
+}
 
+const BEND: Array<{ terms: Array<[number, number, number]>; center: number }> = [
+  { terms: [[1, 0, 1], [-1, 0, 1]], center: -2 },
+  { terms: [[1, 0, -2], [2, 0, 1]], center: 1 },
+  { terms: [[-1, 0, -2], [-2, 0, 1]], center: 1 },
+  { terms: [[0, 1, 1], [0, -1, 1]], center: -2 },
+  { terms: [[0, 1, -2], [0, 2, 1]], center: 1 },
+  { terms: [[0, -1, -2], [0, -2, 1]], center: 1 },
+  ...([
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+  ] as const).map(([x, y]) => ({
+    terms: [
+      [x, 0, -0.8],
+      [0, y, -0.8],
+      [x, y, 0.8],
+    ] as Array<[number, number, number]>,
+    center: 0.8,
+  })),
+];
+
+function smoothWish(
+  h: Float64Array,
+  terrain: Float64Array,
+  width: number,
+  height: number,
+  index: number,
+): [number, number] {
+  const x = index % width;
+  const y = Math.floor(index / width);
+  let a = 0.02;
+  let b = 0.02 * terrain[index];
+  for (const stencil of BEND) {
+    let sum = 0;
+    let ok = true;
+    for (const [dx, dy, coefficient] of stencil.terms) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+        ok = false;
+        break;
+      }
+      const neighbor = ny * width + nx;
+      sum += coefficient * (h[neighbor] - KEEP * terrain[neighbor]);
+    }
+    if (!ok) continue;
+    a += stencil.center * stencil.center;
+    b -= stencil.center * (sum - stencil.center * KEEP * terrain[index]);
+  }
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+    const neighbor = ny * width + nx;
+    a += SLOPE;
+    b += SLOPE * (h[neighbor] + terrain[index] - terrain[neighbor]);
+  }
+  return [b / a, a];
+}
+
+const RING = [
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+] as const;
+
+function knotPenalty(h: Float64Array, kind: Uint8Array, width: number, height: number, index: number): number {
+  if (kind[index] !== DARK) return 0;
+  const x = index % width;
+  const y = Math.floor(index / width);
+  if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) return 0;
+  let first = 0;
+  let last = 0;
+  let turns = 0;
+  let loose = 0;
+  let zero = false;
+  for (const [dx, dy] of RING) {
+    const diff = h[index + dy * width + dx] - h[index];
+    const direction = diff > 0.04 ? 1 : diff < -0.04 ? -1 : 0;
+    if (!direction) {
+      zero = true;
+      continue;
+    }
+    if (!first) first = direction;
+    else if (direction !== last) turns += 1;
+    else if (zero) loose += 1;
+    last = direction;
+    zero = false;
+  }
+  if (first && last !== first) turns += 1;
+  return turns === 2 ? loose * 0.4 : turns ? 1.5 : 2.5;
+}
+
+function localKnots(h: Float64Array, kind: Uint8Array, width: number, height: number, index: number): number {
+  let total = knotPenalty(h, kind, width, height, index);
+  for (const [dx, dy] of RING) total += knotPenalty(h, kind, width, height, index + dy * width + dx);
+  return total;
+}
+
+function settleHeight(
+  h: Float64Array,
+  kind: Uint8Array,
+  width: number,
+  height: number,
+  index: number,
+  wish: number,
+  weight: number,
+): [number, number] {
+  const original = h[index];
+  let bestEnergy = Infinity;
+  let bestHeight = original;
+  const x = index % width;
+  const y = Math.floor(index / width);
+  for (const offset of [0, 1, -1]) {
+    let candidate = Math.round(wish) + offset;
+    if (kind[index] === LIGHT) {
+      const floor = Math.floor(wish) + offset;
+      candidate = floor + Math.min(1 - LOW, Math.max(LOW, wish - floor));
+    }
+    h[index] = candidate;
+    let energy = weight * (candidate - wish) * (candidate - wish);
+    if (energy >= bestEnergy) continue;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const gap = Math.abs(h[ny * width + nx] - candidate) - 1.1;
+      if (gap > 0) energy += CLIFF * gap;
+    }
+    if (energy >= bestEnergy) continue;
+    energy += KNOT * localKnots(h, kind, width, height, index);
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      bestHeight = candidate;
+    }
+  }
+  h[index] = original;
+  return [bestHeight, bestEnergy];
+}
+
+function relaxField(
+  h: Float64Array,
+  terrain: Float64Array,
+  kind: Uint8Array,
+  width: number,
+  height: number,
+  sweeps: number,
+  random: Random,
+  heat: number,
+): void {
+  const count = width * height;
+  for (let sweep = 0; sweep < sweeps; sweep += 1) {
+    for (let step = 0; step < count; step += 1) {
+      const index = random.int(count);
+      if (kind[index] === SET) continue;
+      const [wish, weight] = smoothWish(h, terrain, width, height, index);
+      const value = wish + (heat ? random.normal() * heat * (1 - sweep / sweeps) : 0);
+      h[index] = kind[index] ? settleHeight(h, kind, width, height, index, value, weight)[0] : value;
+    }
+  }
+}
+
+function sampleSurface(h: Float64Array, width: number, height: number): {
+  samples: Float64Array;
+  columns: number;
+  rows: number;
+} {
   const columns = (width - 1) * FINE + 1;
   const rows = (height - 1) * FINE + 1;
   const intermediate = new Float64Array(columns * height);
+  const cr = (a: number, b: number, c: number, d: number, t: number) =>
+    b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
   for (let y = 0; y < height; y += 1) {
-    const row = field[y];
+    const offset = y * width;
     for (let x = 0; x < columns; x += 1) {
       const cell = Math.min(width - 2, Math.floor(x / FINE));
-      const at = (index: number) => row[Math.max(0, Math.min(width - 1, index))];
-      intermediate[y * columns + x] = catmullRom(
+      const at = (index: number) => h[offset + Math.max(0, Math.min(width - 1, index))];
+      intermediate[y * columns + x] = cr(
         at(cell - 1),
         at(cell),
         at(cell + 1),
@@ -144,7 +375,7 @@ function terrainField(
     const t = y / FINE - cell;
     const rowAt = (index: number) => Math.max(0, Math.min(height - 1, index)) * columns;
     for (let x = 0; x < columns; x += 1) {
-      samples[y * columns + x] = catmullRom(
+      samples[y * columns + x] = cr(
         intermediate[rowAt(cell - 1) + x],
         intermediate[rowAt(cell) + x],
         intermediate[rowAt(cell + 1) + x],
@@ -160,26 +391,42 @@ function extractContours(samples: Float64Array, columns: number, rows: number): 
   let low = Infinity;
   let high = -Infinity;
   for (let i = 0; i < samples.length; i += 1) {
-    const value = samples[i];
-    if (value < low) low = value;
-    if (value > high) high = value;
+    if (samples[i] < low) low = samples[i];
+    if (samples[i] > high) high = samples[i];
   }
   const contours: Contour[] = [];
   for (let level = Math.ceil(low); level <= high; level += 1) {
     const threshold = level + 1e-5;
-    const links = new Map<string, { point: number[]; edges: string[] }>();
-    const keyOf = (x: number, y: number) => `${Math.round(x * 1000)},${Math.round(y * 1000)}`;
-    const pointFor = (x1: number, y1: number, v1: number, x2: number, y2: number, v2: number) => {
-      const t = (threshold - v1) / (v2 - v1);
-      return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
+    const links = new Map<number, number[]>();
+    const points = new Map<number, [number, number]>();
+    const connect = (a: number, b: number) => {
+      let listA = links.get(a);
+      if (!listA) {
+        listA = [];
+        links.set(a, listA);
+      }
+      let listB = links.get(b);
+      if (!listB) {
+        listB = [];
+        links.set(b, listB);
+      }
+      listA.push(b);
+      listB.push(a);
     };
-    const addSegment = (a: number[], b: number[]) => {
-      const ka = keyOf(a[0], a[1]);
-      const kb = keyOf(b[0], b[1]);
-      if (!links.has(ka)) links.set(ka, { point: a, edges: [] });
-      if (!links.has(kb)) links.set(kb, { point: b, edges: [] });
-      links.get(ka)!.edges.push(kb);
-      links.get(kb)!.edges.push(ka);
+    const edgePoint = (
+      id: number,
+      x1: number,
+      y1: number,
+      v1: number,
+      x2: number,
+      y2: number,
+      v2: number,
+    ): number => {
+      if (!points.has(id)) {
+        const t = (threshold - v1) / (v2 - v1);
+        points.set(id, [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]);
+      }
+      return id;
     };
     for (let y = 0; y < rows - 1; y += 1) {
       for (let x = 0; x < columns - 1; x += 1) {
@@ -188,125 +435,122 @@ function extractContours(samples: Float64Array, columns: number, rows: number): 
         const v1 = samples[index + 1];
         const v2 = samples[index + columns + 1];
         const v3 = samples[index + columns];
-        const above0 = v0 > threshold;
-        const above1 = v1 > threshold;
-        const above2 = v2 > threshold;
-        const above3 = v3 > threshold;
-        if (above0 === above1 && above1 === above2 && above2 === above3) continue;
-        const top = above0 !== above1 ? pointFor(x, y, v0, x + 1, y, v1) : null;
-        const right = above1 !== above2 ? pointFor(x + 1, y, v1, x + 1, y + 1, v2) : null;
-        const bottom = above3 !== above2 ? pointFor(x, y + 1, v3, x + 1, y + 1, v2) : null;
-        const left = above0 !== above3 ? pointFor(x, y, v0, x, y + 1, v3) : null;
-        const edges = [top, right, bottom, left].filter((point): point is number[] => point !== null);
+        const a = v0 > threshold;
+        const b = v1 > threshold;
+        const c = v2 > threshold;
+        const d = v3 > threshold;
+        if (a === b && b === c && c === d) continue;
+        const top = a !== b ? edgePoint(2 * (y * columns + x), x, y, v0, x + 1, y, v1) : -1;
+        const right =
+          b !== c ? edgePoint(2 * (y * columns + x + 1) + 1, x + 1, y, v1, x + 1, y + 1, v2) : -1;
+        const bottom =
+          d !== c ? edgePoint(2 * ((y + 1) * columns + x), x, y + 1, v3, x + 1, y + 1, v2) : -1;
+        const left = a !== d ? edgePoint(2 * (y * columns + x) + 1, x, y, v0, x, y + 1, v3) : -1;
+        const edges = [top, right, bottom, left].filter((id) => id >= 0);
         if (edges.length === 2) {
-          addSegment(edges[0], edges[1]);
+          connect(edges[0], edges[1]);
         } else if (edges.length === 4) {
           const middle = (v0 + v1 + v2 + v3) / 4 > threshold;
-          if (middle === above0) {
-            addSegment(top!, right!);
-            addSegment(bottom!, left!);
+          if (middle === a) {
+            connect(top, right);
+            connect(bottom, left);
           } else {
-            addSegment(top!, left!);
-            addSegment(right!, bottom!);
+            connect(top, left);
+            connect(right, bottom);
           }
         }
       }
     }
-    const visited = new Set<string>();
-    for (const start of links.keys()) {
-      if (visited.has(start)) continue;
-      const chain: number[][] = [];
-      let current: string | null = start;
-      let previous: string | null = null;
+    const visited = new Set<number>();
+    const buildChain = (start: number): { ids: number[]; closed: boolean } => {
+      const ids = [start];
+      visited.add(start);
+      let previous = -1;
+      let current = start;
       let closed = false;
-      while (current && !visited.has(current)) {
-        visited.add(current);
-        const node = links.get(current);
-        if (!node) break;
-        chain.push(node.point);
-        if (node.edges.includes(start) && chain.length > 2) closed = true;
-        const next = node.edges.find((candidate) => candidate !== previous && !visited.has(candidate)) ?? null;
+      for (;;) {
+        const neighbors = links.get(current);
+        if (!neighbors) break;
+        let next = -1;
+        for (const candidate of neighbors) {
+          if (candidate !== previous && !visited.has(candidate)) {
+            next = candidate;
+            break;
+          }
+        }
+        if (next < 0) {
+          if (neighbors.includes(start) && ids.length > 2) closed = true;
+          break;
+        }
+        visited.add(next);
+        ids.push(next);
         previous = current;
         current = next;
       }
-      if (chain.length < 3) continue;
-      contours.push({
-        level,
-        closed,
-        points: chain.map(([x, y]) => [x / FINE + 0.5, y / FINE + 0.5]),
+      return { ids, closed };
+    };
+    const addChain = (start: number) => {
+      const { ids, closed } = buildChain(start);
+      if (ids.length < 2) return;
+      const chain = ids.map((id) => {
+        const [x, y] = points.get(id)!;
+        return [x / FINE + 0.5, y / FINE + 0.5];
       });
+      contours.push({ level, points: chain, closed: closed && chain.length > 2 });
+    };
+    for (const [id, neighbors] of links) {
+      if (neighbors.length === 1 && !visited.has(id)) addChain(id);
+    }
+    for (const id of links.keys()) {
+      if (!visited.has(id)) addChain(id);
     }
   }
   return contours;
 }
 
-function clipSegment(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  left: number,
-  top: number,
-  right: number,
-  bottom: number,
-): [number, number, number, number] | null {
-  let t0 = 0;
-  let t1 = 1;
-  const tests: Array<[number, number]> = [
-    [-(bx - ax), ax - left],
-    [bx - ax, right - ax],
-    [-(by - ay), ay - top],
-    [by - ay, bottom - ay],
-  ];
-  for (const [p, q] of tests) {
-    if (p === 0) {
-      if (q < 0) return null;
-    } else {
-      const r = q / p;
-      if (p < 0) {
-        if (r > t1) return null;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return null;
-        if (r < t1) t1 = r;
-      }
-    }
-  }
-  if (t0 > t1) return null;
-  return [ax + t0 * (bx - ax), ay + t0 * (by - ay), ax + t1 * (bx - ax), ay + t1 * (by - ay)];
-}
-
-function smoothPath(points: number[][], closed: boolean, dx: number, dy: number): string {
+function smoothPath(points: number[][], closed: boolean): string {
   if (points.length < 2) return "";
-  const shifted = points.map(([x, y]) => [x + dx, y + dy]);
-  if (closed) shifted.push(shifted[0]);
-  let path = `M${fixed(shifted[0][0])} ${fixed(shifted[0][1])}`;
-  for (let i = 1; i < shifted.length - 1; i += 1) {
-    const midX = (shifted[i][0] + shifted[i + 1][0]) / 2;
-    const midY = (shifted[i][1] + shifted[i + 1][1]) / 2;
-    path += `Q${fixed(shifted[i][0])} ${fixed(shifted[i][1])} ${fixed(midX)} ${fixed(midY)}`;
+  const copy = points.map(([x, y]) => [x, y]);
+  if (closed) copy.push(copy[0]);
+  let path = `M${f(copy[0][0])} ${f(copy[0][1])}`;
+  for (let i = 1; i < copy.length - 1; i += 1) {
+    const midX = (copy[i][0] + copy[i + 1][0]) / 2;
+    const midY = (copy[i][1] + copy[i + 1][1]) / 2;
+    path += `Q${f(copy[i][0])} ${f(copy[i][1])} ${f(midX)} ${f(midY)}`;
   }
-  const last = shifted[shifted.length - 1];
-  path += `L${fixed(last[0])} ${fixed(last[1])}`;
+  const last = copy[copy.length - 1];
+  path += `L${f(last[0])} ${f(last[1])}`;
   return closed ? `${path}Z` : path;
 }
 
-function lobePath(cx: number, cy: number, radius: number, random: () => number): string {
-  const phases = [random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2];
-  const steps = 56;
+function lengthOf(points: number[][], closed: boolean): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  }
+  if (closed && points.length > 1) {
+    total += Math.hypot(points[0][0] - points[points.length - 1][0], points[0][1] - points[points.length - 1][1]);
+  }
+  return total;
+}
+
+function lobePath(cx: number, cy: number, radius: number, seed: number): string {
+  const random = seededRandom(seed);
+  const phases = [random.next() * Math.PI * 2, random.next() * Math.PI * 2, random.next() * Math.PI * 2];
+  const steps = 72;
   const points: string[] = [];
   for (let i = 0; i < steps; i += 1) {
     const angle = (i / steps) * Math.PI * 2;
     const wobble =
       1 +
-      0.022 * Math.sin(2 * angle + phases[0]) +
-      0.016 * Math.sin(3 * angle + phases[1]) +
-      0.01 * Math.sin(4 * angle + phases[2]);
+      0.006 * Math.sin(2 * angle + phases[0]) +
+      0.004 * Math.sin(3 * angle + phases[1]) +
+      0.003 * Math.sin(6 * angle + phases[2]);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const superellipse = 1 / Math.pow(Math.pow(Math.abs(cos), 2.8) + Math.pow(Math.abs(sin), 2.8), 1 / 2.8);
+    const superellipse = 1 / Math.pow(Math.abs(cos) ** 4.2 + Math.abs(sin) ** 4.2, 1 / 4.2);
     const distance = radius * superellipse * wobble;
-    points.push(`${fixed(cx + cos * distance)} ${fixed(cy + sin * distance)}`);
+    points.push(`${f(cx + cos * distance)} ${f(cy + sin * distance)}`);
   }
   return `M${points.join("L")}Z`;
 }
@@ -336,7 +580,101 @@ function wrapText(text: string, maxChars: number, maxLines: number): string[] {
   return lines.slice(0, maxLines);
 }
 
-/** Turns text into a contour-map sheet; the code area stays scannable while the margins carry the map. */
+interface ContourLabel {
+  x: number;
+  y: number;
+  angle: number;
+  level: number;
+}
+
+function contourLabels(
+  lines: Array<Contour & { radius: number }>,
+  n: number,
+  width: number,
+  height: number,
+  tops: Array<{ x: number; y: number }>,
+): ContourLabel[] {
+  const labels: ContourLabel[] = [];
+  const outside = (x: number, y: number) =>
+    Math.max(PADDING_X - x, x - PADDING_X - n, PADDING_Y - y, y - PADDING_Y - n);
+  const edge = (x: number, y: number) =>
+    Math.min(x, y, width - x, height - y) - TRIM;
+  for (const line of lines) {
+    if (line.level % 5 !== 0) continue;
+    const points = line.closed ? [...line.points, line.points[0]] : line.points;
+    const span = 12;
+    const found: Array<{ sag: number; x: number; y: number; angle: number }> = [];
+    for (let i = span; i < points.length - span; i += 1) {
+      const [ax, ay] = points[i - span];
+      const [bx, by] = points[i + span];
+      const [px, py] = points[i];
+      if (outside(px, py) < 3 || outside(ax, ay) < 2.4 || outside(bx, by) < 2.4) continue;
+      if (edge(px, py) < 2) continue;
+      const chord = Math.hypot(bx - ax, by - ay);
+      if (chord < 2.3) continue;
+      let sag = 0;
+      for (let j = i - span; j <= i + span; j += 1) {
+        const [qx, qy] = points[j];
+        sag = Math.max(
+          sag,
+          Math.abs((qx - ax) * (by - ay) - (qy - ay) * (bx - ax)) / chord,
+        );
+      }
+      if (sag >= 0.35) continue;
+      found.push({ sag, x: px, y: py, angle: Math.atan2(by - ay, bx - ax) });
+    }
+    found.sort((a, b) => a.sag - b.sag);
+    let placed = 0;
+    for (const spot of found) {
+      if (placed >= 2) break;
+      if (
+        labels.some(
+          (label) =>
+            Math.hypot(label.x - spot.x, label.y - spot.y) <
+            (label.level === line.level ? 11 : 4),
+        )
+      ) {
+        continue;
+      }
+      if (tops.some((top) => Math.hypot(top.x - spot.x, top.y - spot.y) < 3.4)) continue;
+      let angle = (spot.angle * 180) / Math.PI;
+      if (angle > 90) angle -= 180;
+      if (angle < -90) angle += 180;
+      labels.push({ x: spot.x, y: spot.y, angle, level: line.level });
+      placed += 1;
+    }
+  }
+  return labels;
+}
+
+function scaleBar(
+  x: number,
+  y: number,
+  width: number,
+  divisions: number,
+  marks: Array<[number, string]>,
+  unit: string,
+  ink: string,
+): string {
+  const height = 0.42;
+  const small = width / divisions / 6;
+  let markup = `<path d="M${f(x)} ${f(y)}h${f(width)}v${height}h${f(-width)}Z" fill="none" stroke="${ink}" stroke-width=".07"/>`;
+  for (let i = 0; i < 6; i += 2) {
+    markup += `<path stroke="none" fill="${ink}" d="M${f(x + i * small)} ${f(y)}h${f(small)}v${height}h${f(-small)}Z"/>`;
+  }
+  for (let i = 1; i < divisions; i += 2) {
+    markup += `<path stroke="none" fill="${ink}" d="M${f(x + (i * width) / divisions)} ${f(y)}h${f(width / divisions)}v${height}h${f(-width / divisions)}Z"/>`;
+  }
+  for (const [position, label] of marks) {
+    markup +=
+      `<path stroke-width=".07" d="M${f(x + position * width)} ${f(y)}v-.25"/>` +
+      `<text x="${f(x + position * width)}" y="${f(y - 0.42)}" font-size=".72" text-anchor="middle">${escapeXml(label)}</text>`;
+  }
+  markup += `<text x="${f(x)}" y="${f(y + 1.2)}" font-size=".68">${escapeXml(unit)}</text>`;
+  return markup;
+}
+
+/** Turns text into a contour-map sheet; the terrain is fitted around the code while the margins carry the map. */
 export function generateTopography({
   data,
   seed = 1,
@@ -348,273 +686,390 @@ export function generateTopography({
   if (!text.trim()) {
     throw new Error("Enter a link or some text to generate a QR code.");
   }
-  const matrix = encodeQRCode(text, "H");
-  const n = matrix.length;
-  const version = (n - 17) / 4;
-  if (version > MAX_VERSION) {
-    throw new Error("That content is too long for Topography. Try shorter content or another style.");
+  let encoded;
+  try {
+    encoded = encodeQRCode(text, "H");
+  } catch {
+    throw new Error("That content is too long for Topography. Keep it under about 100 characters or try another style.");
   }
-  const boolMatrix = matrix.map((row) => row.map(Boolean));
-  const mapWidth = n + 2 * PAD_X;
-  const mapHeight = n + 2 * PAD_Y;
-  const effectiveSeed = ((seed >>> 0) ^ hashText(text)) || 1;
-  const { samples, columns, rows } = terrainField(mapWidth, mapHeight, boolMatrix, effectiveSeed);
-  const contours = extractContours(samples, columns, rows);
+  const n = encoded.length;
+  const version = (n - 17) / 4;
+  if (version > MAX_VERSION || !Number.isInteger(version)) {
+    throw new Error("That content is too long for Topography. Keep it under about 100 characters or try another style.");
+  }
+  const matrix: number[][] = encoded.map((row) => row.map((value) => (value ? 1 : 0)));
+  const width = n + 2 * PADDING_X;
+  const height = n + 2 * PADDING_Y;
+  const random = seededRandom(((seed >>> 0) ^ hashText(text)) || 1);
+  const terrain = buildBaseTerrain(width, height, random);
+  const h = Float64Array.from(terrain);
+  const kind = new Uint8Array(width * height);
+  const at = (module: number) => (Math.floor(module / n) + PADDING_Y) * width + (module % n) + PADDING_X;
 
-  const viewWidth = mapWidth - 2 * TRIM;
-  const viewHeight = mapHeight - 2 * TRIM;
-  const legendHeight = viewWidth - viewHeight;
-  const sheetSide = viewWidth + 2 * BORDER;
-  const shiftX = BORDER - TRIM;
-  const shiftY = BORDER - TRIM;
-  const codeLeft = BORDER + PAD_X - TRIM;
-  const codeTop = BORDER + PAD_Y - TRIM;
-  const quietSize = n + 2 * QUIET;
-  const quietLeft = codeLeft - QUIET;
-  const quietTop = codeTop - QUIET;
+  const flat = (row0: number, col0: number, sizeSide: number, value: (edge: number) => number) => {
+    const mid = (sizeSide - 1) / 2;
+    for (let row = row0; row < row0 + sizeSide; row += 1) {
+      for (let col = col0; col < col0 + sizeSide; col += 1) {
+        const edge = Math.min(
+          row - row0,
+          col - col0,
+          row0 + sizeSide - 1 - row,
+          col0 + sizeSide - 1 - col,
+        );
+        if (Math.hypot(row - row0 - mid, col - col0 - mid) >= mid + 1.05) continue;
+        const index = (row + PADDING_Y) * width + col + PADDING_X;
+        h[index] = value(edge);
+        kind[index] = SET;
+      }
+    }
+  };
+  const mean = (row: number, col: number, sizeSide: number) => {
+    let sum = 0;
+    for (let y = row; y < row + sizeSide; y += 1) {
+      for (let x = col; x < col + sizeSide; x += 1) {
+        sum += terrain[(y + PADDING_Y) * width + x + PADDING_X];
+      }
+    }
+    return sum / (sizeSide * sizeSide);
+  };
+  for (const [row, col] of [
+    [0, 0],
+    [0, n - 7],
+    [n - 7, 0],
+  ] as const) {
+    const level = Math.floor(mean(row, col, 7));
+    flat(row - 1, col - 1, 9, (edge) => level + 0.5 + Math.min(edge, 3) * 0.6);
+  }
+  {
+    const level = Math.floor(mean(n - 9, n - 9, 5));
+    flat(n - 9, n - 9, 5, (edge) => level + 0.45 + edge * 0.05);
+  }
+  relaxField(h, terrain, kind, width, height, 30, random, 0);
+  for (let module = 0; module < n * n; module += 1) {
+    const index = at(module);
+    if (kind[index] !== SET) {
+      kind[index] = matrix[Math.floor(module / n)][module % n] ? DARK : LIGHT;
+    }
+  }
+  for (let round = 0; round < ROUNDS; round += 1) {
+    relaxField(
+      h,
+      terrain,
+      kind,
+      width,
+      height,
+      24,
+      random,
+      round < ROUNDS - 3 ? 0.5 * (1 - round / ROUNDS) : 0,
+    );
+  }
 
-  const lines = contours.map((contour) => ({
+  const { samples, columns, rows } = sampleSurface(h, width, height);
+  const rawContours = extractContours(samples, columns, rows).filter((contour) => {
+    const length = lengthOf(contour.points, contour.closed);
+    if (contour.closed && length < 1.5) return false;
+    if (contour.closed && contour.points.every(([x, y]) => {
+      const dx = x - PADDING_X;
+      const dy = y - PADDING_Y;
+      return Math.abs(dx - 3.5) < 4 && Math.abs(dy - 3.5) < 4;
+    })) {
+      return false;
+    }
+    return true;
+  });
+  const lines = rawContours.map((contour) => ({
     ...contour,
     radius: contour.level % 5 === 0 ? THICK : THIN,
   }));
 
   const segments: Segment[] = [];
-  for (const contour of lines) {
-    const points = contour.points;
-    for (let i = 0; i < points.length - 1; i += 1) {
-      const clipped = clipSegment(
-        points[i][0],
-        points[i][1],
-        points[i + 1][0],
-        points[i + 1][1],
-        PAD_X,
-        PAD_Y,
-        PAD_X + n,
-        PAD_Y + n,
-      );
-      if (!clipped) continue;
-      const [ax, ay, bx, by] = clipped;
-      if (Math.hypot(ax - bx, ay - by) > 0.02) {
-        segments.push({ ax, ay, bx, by, radius: contour.radius });
-      }
-    }
-  }
-
-  const distanceAt = (x: number, y: number): number => {
-    let best = 9;
-    for (const segment of segments) {
+  const covered = new Float32Array(n * n).fill(2);
+  for (const line of lines) {
+    const points = line.points;
+    const count = line.closed ? points.length + 1 : points.length;
+    for (let i = 0; i < count - 1; i += 1) {
+      const a = points[i % points.length];
+      const b = points[(i + 1) % points.length];
+      const segment = { ax: a[0], ay: a[1], bx: b[0], by: b[1], radius: line.radius };
+      segments.push(segment);
+      const minX = Math.max(0, Math.floor(Math.min(segment.ax, segment.bx) - PADDING_X - 1));
+      const maxX = Math.min(n - 1, Math.ceil(Math.max(segment.ax, segment.bx) - PADDING_X + 1));
+      const minY = Math.max(0, Math.floor(Math.min(segment.ay, segment.by) - PADDING_Y - 1));
+      const maxY = Math.min(n - 1, Math.ceil(Math.max(segment.ay, segment.by) - PADDING_Y + 1));
       const dx = segment.bx - segment.ax;
       const dy = segment.by - segment.ay;
       const length = dx * dx + dy * dy;
-      let t = length ? ((x - segment.ax) * dx + (y - segment.ay) * dy) / length : 0;
-      t = Math.max(0, Math.min(1, t));
-      const distance =
-        Math.hypot(x - segment.ax - t * dx, y - segment.ay - t * dy) - segment.radius;
-      if (distance < best) best = distance;
+      for (let y = minY; y <= maxY; y += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          const cx = PADDING_X + x + 0.5;
+          const cy = PADDING_Y + y + 0.5;
+          let t = length ? ((cx - segment.ax) * dx + (cy - segment.ay) * dy) / length : 0;
+          t = Math.max(0, Math.min(1, t));
+          const distance =
+            Math.hypot(cx - segment.ax - t * dx, cy - segment.ay - t * dy) - segment.radius;
+          const index = y * n + x;
+          if (distance < covered[index]) covered[index] = distance;
+        }
+      }
     }
-    return best;
-  };
+  }
 
   const spots: Array<[number, number]> = [];
   const clears: Array<[number, number]> = [];
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {
-      const distance = distanceAt(PAD_X + x + 0.5, PAD_Y + y + 0.5);
-      if (boolMatrix[y][x]) {
-        if (distance > 0.02) spots.push([codeLeft + x + 0.5, codeTop + y + 0.5]);
-      } else if (distance < 0.2) {
-        clears.push([codeLeft + x + 0.5, codeTop + y + 0.5]);
+      const solid =
+        (x < 8 && y < 8) ||
+        (x >= n - 8 && y < 8) ||
+        (x < 8 && y >= n - 8) ||
+        (n > 21 && x >= n - 9 && x < n - 4 && y >= n - 9 && y < n - 4);
+      if (solid) continue;
+      const index = y * n + x;
+      const distance = covered[index];
+      if (matrix[y][x]) {
+        spots.push([PADDING_X + x + 0.5, PADDING_Y + y + 0.5]);
+      } else if (distance < 0.1) {
+        clears.push([PADDING_X + x + 0.5, PADDING_Y + y + 0.5]);
       }
     }
   }
+
+  const offCode = (x: number, y: number) =>
+    Math.max(PADDING_X - x, x - PADDING_X - n, PADDING_Y - y, y - PADDING_Y - n);
+  const tops: Array<{ x: number; y: number; elevation: number }> = [];
+  for (let y = 1; y < height - 1 && tops.length < 4; y += 1) {
+    for (let x = 1; x < width - 1 && tops.length < 4; x += 1) {
+      if (offCode(x + 0.5, y + 0.5) < 3) continue;
+      if (Math.min(x, y, width - 1 - x, height - 1 - y) < 2) continue;
+      const index = y * width + x;
+      let high = true;
+      for (const [dx, dy] of RING) {
+        if (h[y * width + x] <= h[(y + dy) * width + x + dx]) {
+          high = false;
+          break;
+        }
+      }
+      if (!high) continue;
+      if (
+        tops.some((top) => {
+          const dx = top.x - (x + 0.5);
+          const dy = top.y - (y + 0.5);
+          return Math.hypot(dx, dy) < 5;
+        })
+      ) {
+        continue;
+      }
+      tops.push({
+        x: x + 0.5,
+        y: y + 0.5,
+        elevation: Math.round(1000 + h[index] * 20),
+      });
+    }
+  }
+  const labels = contourLabels(lines, n, width, height, tops);
+
+  const viewWidth = width - 2 * TRIM;
+  const viewHeight = height - 2 * TRIM;
+  const sheetWidth = viewWidth + BORDER * 2;
+  const sheetHeight = BORDER * 2 + viewHeight + LEGEND_GAP + LEGEND_HEIGHT;
+  const aspect = sheetHeight / sheetWidth;
+  const svgHeight = Math.max(1, Math.round(size * aspect));
+
+  const grid = (() => {
+    const parts: string[] = [];
+    const startX = (viewWidth / 2) % 6;
+    const startY = (viewHeight / 2) % 6;
+    for (let x = startX; x < viewWidth; x += 6) parts.push(`M${f(x)} 0V${f(viewHeight)}`);
+    for (let y = startY; y < viewHeight; y += 6) parts.push(`M0 ${f(y)}H${f(viewWidth)}`);
+    return parts.join("");
+  })();
 
   const thinPath = lines
     .filter((line) => line.level % 5 !== 0)
-    .map((line) => smoothPath(line.points, line.closed, shiftX, shiftY))
+    .map((line) => smoothPath(line.points, line.closed))
     .join("");
   const thickPath = lines
     .filter((line) => line.level % 5 === 0)
-    .map((line) => smoothPath(line.points, line.closed, shiftX, shiftY))
+    .map((line) => smoothPath(line.points, line.closed))
     .join("");
 
-  const gridPath = (() => {
-    const parts: string[] = [];
-    for (let x = 2; x < viewWidth; x += 6) {
-      parts.push(`M${fixed(BORDER + x)} ${BORDER}V${fixed(BORDER + viewHeight)}`);
-    }
-    for (let y = 2; y < viewHeight; y += 6) {
-      parts.push(`M${BORDER} ${fixed(BORDER + y)}H${fixed(BORDER + viewWidth)}`);
-    }
-    return parts.join("");
-  })();
-
-  const random = seededRandom(effectiveSeed ^ 0x9e3779b9);
-  const lobes: string[] = [];
-  const marks = [
-    [3.5, 3.5, 3.55],
-    [n - 3.5, 3.5, 3.55],
-    [3.5, n - 3.5, 3.55],
-    ...(n > 21 ? [[n - 6.5, n - 6.5, 2.25]] : []),
-  ] as const;
-  for (const [mx, my, radius] of marks) {
-    const cx = codeLeft + mx;
-    const cy = codeTop + my;
-    if (radius > 3) {
-      const seedOffset = random() * 1000;
-      const local = seededRandom((effectiveSeed + mx * 131 + my * 17 + seedOffset) >>> 0);
-      lobes.push(`<path fill="${escapeXml(paper)}" stroke="none" d="${lobePath(cx, cy, 3.98, local)}"/>`);
-      const same = seededRandom((effectiveSeed + mx * 131 + my * 17 + seedOffset) >>> 0);
-      lobes.push(
-        `<path fill="${escapeXml(ink)}" fill-rule="evenodd" stroke="none" d="${lobePath(cx, cy, radius, same)}${lobePath(cx, cy, 2.55, seededRandom((effectiveSeed + mx * 131 + my * 17 + seedOffset) >>> 0))}${lobePath(cx, cy, 1.55, seededRandom((effectiveSeed + mx * 131 + my * 17 + seedOffset) >>> 0))}"/>`,
-      );
-    } else {
-      const local = seededRandom((effectiveSeed + mx * 131 + my * 17) >>> 0);
-      lobes.push(`<path fill="${escapeXml(paper)}" stroke="none" d="${lobePath(cx, cy, 2.35, local)}"/>`);
-      const same = seededRandom((effectiveSeed + mx * 131 + my * 17) >>> 0);
-      lobes.push(
-        `<path fill="none" stroke="${escapeXml(ink)}" stroke-width="${fixed(THICK * 2)}" d="${lobePath(cx, cy, 2.0, same)}"/>`,
-      );
-      const center = seededRandom((effectiveSeed + mx * 131 + my * 17) >>> 0);
-      lobes.push(`<path fill="${escapeXml(ink)}" stroke="none" d="${lobePath(cx, cy, 0.58, center)}"/>`);
-    }
-  }
-
-  const hostLabel = (() => {
-    const match = /^https?:\/\/([^/?#]+)/i.exec(text);
-    return (match?.[1] ?? "").toLowerCase().replace(/^www\./, "");
-  })();
-  const rawTitle = (hostLabel || "QR CODE").toUpperCase();
-  const title = rawTitle.length > 24 ? `${rawTitle.slice(0, 22)}…` : rawTitle;
-  const titleWidth = Math.min(1.05, (viewWidth * 0.24 - 1.9) / Math.max(8, title.length * 0.68));
-  const scanTarget = text
-    .replace(/^https?:\/\//i, "")
-    .replace(/^www\./i, "")
-    .toLowerCase();
-  const scanChars = Math.max(12, Math.floor((viewWidth * 0.38 - 7.8) / 0.37));
-  const scanLines = wrapText(`Scan this sheet to visit ${scanTarget}`, scanChars, 3);
-  const barLeft = BORDER + 1.2;
-  const section1 = viewWidth * 0.24;
-  const section2 = viewWidth * 0.62;
-  const scaleTop = BORDER + viewHeight + 1.6;
-  const compassX = BORDER + viewWidth - 4.2;
-  const compassY = BORDER + viewHeight + 3;
-  const plateFont = `font-family="Helvetica Neue, Helvetica, Arial, sans-serif"`;
-  const scaleBar = (x: number, y: number, width: number, label: string, ticks: Array<[number, string]>) => {
-    const height = 0.42;
-    const step = width / 4;
-    let bars = `<path d="M${fixed(x)} ${fixed(y)}h${fixed(width)}v${height}h${fixed(-width)}Z" fill="none" stroke="${escapeXml(ink)}" stroke-width=".07"/>`;
-    for (let i = 0; i < 4; i += 1) {
-      if (i % 2 === 0) {
-        bars += `<path d="M${fixed(x + i * step)} ${fixed(y)}h${fixed(step)}v${height}h${fixed(-step)}Z" fill="${escapeXml(ink)}" stroke="none"/>`;
+  const finders: Array<[number, number, number]> = [
+    [PADDING_X + 3.5, PADDING_Y + 3.5, 3.5],
+    [PADDING_X + n - 3.5, PADDING_Y + 3.5, 3.5],
+    [PADDING_X + 3.5, PADDING_Y + n - 3.5, 3.5],
+    ...(n > 21
+      ? [[PADDING_X + n - 6.5, PADDING_Y + n - 6.5, 1.95] as [number, number, number]]
+      : []),
+  ];
+  const hills = finders
+    .map(([cx, cy, radius], index) => {
+      const hillSeed = ((seed ^ hashText(text)) + index * 7919 + Math.round(cx * 131 + cy * 17)) >>> 0;
+      if (radius > 3) {
+        return (
+          `<path fill="${escapeXml(paper)}" stroke="none" d="${lobePath(cx, cy, 4.3, hillSeed)}"/>` +
+          `<path fill="${escapeXml(ink)}" fill-rule="evenodd" stroke="none" d="${lobePath(cx, cy, 3.5, hillSeed)}${lobePath(cx, cy, 2.5, hillSeed)}${lobePath(cx, cy, 1.5, hillSeed)}"/>`
+        );
       }
-    }
-    const labels = ticks
-      .map(
-        ([position, textLabel]) =>
-          `<path d="M${fixed(x + position * width)} ${fixed(y)}v-.26" stroke="${escapeXml(ink)}" stroke-width=".07"/>` +
-          `<text x="${fixed(x + position * width)}" y="${fixed(y - 0.46)}" text-anchor="middle" font-size=".66" fill="${escapeXml(ink)}" ${plateFont}>${escapeXml(textLabel)}</text>`,
-      )
-      .join("");
-    return `${bars}${labels}<text x="${fixed(x)}" y="${fixed(y + 1.25)}" font-size=".62" letter-spacing=".08" fill="${escapeXml(ink)}" ${plateFont}>${escapeXml(label)}</text>`;
-  };
-  const legend = `
-    <g stroke="${escapeXml(ink)}" fill="none" stroke-linejoin="miter">
-      <path d="M0 0H${fixed(viewWidth)}V${fixed(legendHeight)}H0Z" stroke-width=".14" transform="translate(${BORDER} ${fixed(BORDER + viewHeight + 0.0)})"/>
-      <path d="M${fixed(section1)} 0V${fixed(legendHeight)}M${fixed(section2)} 0V${fixed(legendHeight)}" stroke-width=".1" transform="translate(${BORDER} ${fixed(BORDER + viewHeight)})"/>
-    </g>
-    <g fill="${escapeXml(ink)}" ${plateFont} stroke="none">
-      <text x="${fixed(barLeft)}" y="${fixed(BORDER + viewHeight + 1.55)}" font-size=".92" letter-spacing=".08">TOPOGRAPHIC MAP</text>
-      <text x="${fixed(barLeft)}" y="${fixed(BORDER + viewHeight + 3.05)}" font-size="${fixed(titleWidth)}" font-weight="700">${escapeXml(title)}</text>
-      <text x="${fixed(barLeft)}" y="${fixed(BORDER + viewHeight + 4.45)}" font-size=".62" letter-spacing=".06">CONTOUR INTERVAL 20 M</text>
-      <text x="${fixed(barLeft)}" y="${fixed(BORDER + viewHeight + 5.45)}" font-size=".62" letter-spacing=".06">SCALE 1:24 000</text>
-      <g transform="translate(${fixed(barLeft + section1)} ${fixed(BORDER + viewHeight)})">
-        ${scaleBar(1.1, scaleTop - (BORDER + viewHeight), section2 - section1 - 2.4, "KILOMETRES", [[0, "0"], [0.25, "1"], [0.5, "2"], [1, "4"]])}
-        ${scaleBar(1.1, scaleTop - (BORDER + viewHeight) + 2.55, section2 - section1 - 2.2, "MILES", [[0, "0"], [0.5, "1"], [1, "2"]])}
-      </g>
-      <g transform="translate(${fixed(BORDER + section2 + 0.9)} ${fixed(BORDER + viewHeight + 1.15)})" font-size=".68">
-        ${scanLines.map((line, index) => `<text x="0" y="${fixed(index * 0.92)}">${escapeXml(line)}</text>`).join("")}
-      </g>
-      <g transform="translate(${fixed(compassX)} ${fixed(compassY)})" stroke="${escapeXml(ink)}" fill="${escapeXml(paper)}">
-        <circle r="1.55" stroke-width=".07"/>
-        <circle r="1.78" stroke-width=".22" stroke-dasharray=".05 .13"/>
-        <path stroke-width=".05" d="M0 -1.35L.42 -.42L0 0Z"/>
-        <path stroke-width=".05" d="M0 -1.35L-.42 -.42L0 0Z"/>
-        <path stroke-width=".05" d="M0 1.35L.42 .42L0 0Z"/>
-        <path stroke-width=".05" d="M0 1.35L-.42 .42L0 0Z"/>
-        <path stroke-width=".05" d="M1.35 0L.42 .42L0 0Z"/>
-        <path stroke-width=".05" d="M-1.35 0L-.42 .42L0 0Z"/>
-        <path stroke-width=".05" d="M1.35 0L.42 -.42L0 0Z"/>
-        <path stroke-width=".05" d="M-1.35 0L-.42 -.42L0 0Z"/>
-      </g>
-      <g transform="translate(${fixed(compassX)} ${fixed(compassY)})" text-anchor="middle" font-size=".58" font-weight="700">
-        <text y="-2.15">N</text><text x="2.35" y=".2">E</text><text y="2.75">S</text><text x="-2.35" y=".2">W</text>
-      </g>
-    </g>
-  `;
+      return (
+        `<path fill="${escapeXml(paper)}" stroke="none" d="${lobePath(cx, cy, 2.5, hillSeed)}"/>` +
+        `<path fill="none" stroke="${escapeXml(ink)}" stroke-width="${f(THICK * 2)}" d="${lobePath(cx, cy, 1.95, hillSeed)}"/>` +
+        `<path fill="${escapeXml(ink)}" stroke="none" d="${lobePath(cx, cy, 0.55, hillSeed)}"/>`
+      );
+    })
+    .join("");
 
-  const ticks = (() => {
-    const parts: string[] = [];
+  const safeInk = escapeXml(ink);
+  const safePaper = escapeXml(paper);
+  const labelsMarkup = labels
+    .map(
+      (label) =>
+        `<g transform="translate(${f(label.x)} ${f(label.y)}) rotate(${f(label.angle)})">` +
+        `<rect x="-1.1" y="-.4" width="2.2" height=".8" fill="${safePaper}" stroke="none"/>` +
+        `<text x="0" y=".28" text-anchor="middle" font-size=".78" fill="${safeInk}" ${PLATE_FONT}>${Math.round(1000 + label.level * 20)}</text>` +
+        `</g>`,
+    )
+    .join("");
+  const topsMarkup = tops
+    .map((top, index) => {
+      const marker =
+        index === 0
+          ? `<path fill="${safeInk}" stroke="none" d="M${f(top.x)} ${f(top.y - 0.42)}l.44 .76h-.88Z"/>`
+          : `<path stroke-width=".12" d="M${f(top.x - 0.22)} ${f(top.y - 0.22)}l.44 .44m0-.44l-.44 .44"/>`;
+      return (
+        marker +
+        `<text x="${f(top.x + 0.65)}" y="${f(top.y + 0.3)}" font-size=".78" fill="${safeInk}" ${PLATE_FONT}>${top.elevation}</text>`
+      );
+    })
+    .join("");
+
+  const labelX = (() => {
+    const steps: string[] = [];
     let column = 41;
-    for (let x = 2.5; x < viewWidth; x += 6, column += 1) {
-      if (x < BORDER + 2 || x > BORDER + viewWidth - 2) continue;
-      const sx = BORDER + x;
-      parts.push(
-        `<path d="M${fixed(sx)} ${BORDER}v-.4" stroke="${escapeXml(ink)}" stroke-width=".07"/>` +
-          `<text x="${fixed(sx)}" y="${fixed(BORDER - 0.62)}" text-anchor="middle" font-size=".58" fill="${escapeXml(ink)}" ${plateFont}>${column}</text>`,
+    const startX = (viewWidth / 2) % 6;
+    for (let x = startX; x < viewWidth; x += 6, column += 1) {
+      if (x <= 1 || x >= viewWidth - 1) continue;
+      steps.push(
+        `<path d="M${f(x)} 0v-.4" stroke-width=".07"/>` +
+          `<text x="${f(x)}" y="-.65" font-size=".62" text-anchor="middle">${column}</text>`,
       );
     }
     let row = 78;
-    for (let y = 2.5; y < viewHeight; y += 6, row -= 1) {
-      if (y < BORDER + 2 || y > BORDER + viewHeight - 2) continue;
-      const sy = BORDER + y;
-      parts.push(
-        `<path d="M${BORDER} ${fixed(sy)}h-.35M${fixed(BORDER + viewWidth)} ${fixed(sy)}h.35" stroke="${escapeXml(ink)}" stroke-width=".07"/>` +
-          `<text x="${fixed(BORDER - 0.55)}" y="${fixed(sy + 0.2)}" text-anchor="end" font-size=".58" fill="${escapeXml(ink)}" ${plateFont}>${row}</text>` +
-          `<text x="${fixed(BORDER + viewWidth + 0.55)}" y="${fixed(sy + 0.2)}" font-size=".58" fill="${escapeXml(ink)}" ${plateFont}>${row}</text>`,
+    const startY = (viewHeight / 2) % 6;
+    for (let y = startY; y < viewHeight; y += 6, row -= 1) {
+      if (y <= 1 || y >= viewHeight - 1) continue;
+      steps.push(
+        `<path d="M0 ${f(y)}h-.4M${f(viewWidth)} ${f(y)}h.4" stroke-width=".07"/>` +
+          `<text x="-.62" y="${f(y + 0.2)}" font-size=".62" text-anchor="end">${row}</text>` +
+          `<text x="${f(viewWidth + 0.62)}" y="${f(y + 0.2)}" font-size=".62">${row}</text>`,
       );
     }
-    return parts.join("");
+    return steps.join("");
   })();
 
-  const clipId = `topo-${effectiveSeed.toString(36)}`;
+  const legend = (() => {
+    const columns = [0, viewWidth * 0.23, viewWidth * 0.64, viewWidth * 0.89, viewWidth];
+    const hostMatch = /^https?:\/\/([^/?#]+)/i.exec(text);
+    const host = (hostMatch?.[1] ?? "").toLowerCase().replace(/^www\./, "");
+    const rawTitle = (host || "QR CODE").toUpperCase();
+    const title = rawTitle.length > 24 ? `${rawTitle.slice(0, 22)}…` : rawTitle;
+    const room = columns[1] - 1.2;
+    const titleSize = Math.min(1.05, room / Math.max(8, title.length * 0.62));
+    const say = text.replace(/^(https?):\/\/([^/?#]+)/i, (_match, _scheme, hostname) =>
+      hostname.toLowerCase(),
+    );
+    const wrapChars = Math.max(12, Math.floor((columns[3] - columns[2] - 1.2) / 0.34));
+    const scanLines = wrapText(`Scan this sheet to visit ${say}`, wrapChars, 6);
+    const cx = (columns[3] + columns[4]) / 2;
+    const cy = LEGEND_HEIGHT / 2 + 0.15;
+    const star = (count: number, outer: number, inner: number, offset: number) => {
+      let markup = "";
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count + offset) * Math.PI * 2;
+        const point = (theta: number, radius: number) =>
+          `${f(cx + Math.sin(theta) * radius)} ${f(cy - Math.cos(theta) * radius)}`;
+        markup += `<path stroke-width=".05" fill="${safePaper}" d="M${point(angle, outer)}L${point(angle + Math.PI / 4, inner)}L${f(cx)} ${f(cy)}Z"/>`;
+        markup += `<path stroke-width=".05" fill="${safeInk}" d="M${point(angle, outer)}L${point(angle - Math.PI / 4, inner)}L${f(cx)} ${f(cy)}Z"/>`;
+      }
+      return markup;
+    };
+    const legendBorder = `M0 0H${f(viewWidth)}V${f(LEGEND_HEIGHT)}H0ZM${f(columns[1])} 0V${f(LEGEND_HEIGHT)}M${f(columns[2])} 0V${f(LEGEND_HEIGHT)}M${f(columns[3])} 0V${f(LEGEND_HEIGHT)}`;
+    const left = `<text x=".5" y="1.4" font-size=".95">TOPOGRAPHIC MAP</text>` +
+      `<text x=".5" y="2.75" font-size="${f(titleSize)}" font-weight="700">${escapeXml(title)}</text>` +
+      `<text x=".5" y="4.75" font-size=".6">CONTOUR INTERVAL 20 METERS</text>` +
+      `<text x=".5" y="5.6" font-size=".85">SCALE 1:24 000</text>`;
+    const bars =
+      scaleBar(columns[1] + 1.2, 1.75, columns[2] - columns[1] - 2.8, 4, [[0, "1"], [0.125, "0.5"], [0.25, "0"], [0.625, "1"], [1, "2"]], "KILOMETERS", safeInk) +
+      scaleBar(columns[1] + 1.2, 4.35, columns[2] - columns[1] - 2.4, 4, [[0, "1"], [0.25, "0.5"], [0.5, "0"], [1, "1"]], "MILES", safeInk);
+    const notes = scanLines
+      .map(
+        (line, index) =>
+          `<text x="${f(columns[2] + 0.6)}" y="${f(1.25 + index * 0.86)}" font-size=".66">${escapeXml(line)}</text>`,
+      )
+      .join("");
+    const compassLines =
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="1.5" stroke-width=".06"/>` +
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="1.72" stroke-width=".22" stroke-dasharray=".05 .13"/>` +
+      star(4, 1.35, 0.42, 0.125) +
+      star(4, 1.95, 0.45, 0);
+    const compassLabels =
+      `<g font-size=".6" text-anchor="middle">` +
+      `<text x="${f(cx)}" y="${f(cy - 2.25)}">N</text>` +
+      `<text x="${f(cx)}" y="${f(cy + 2.75)}">S</text>` +
+      `<text x="${f(cx + 2.35)}" y="${f(cy + 0.2)}">E</text>` +
+      `<text x="${f(cx - 2.35)}" y="${f(cy + 0.2)}">W</text>` +
+      `</g>`;
+    return (
+      `<g transform="translate(0 ${f(viewHeight + LEGEND_GAP)})" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linejoin="miter" stroke-linecap="butt">` +
+      `<path stroke-width=".14" d="${legendBorder}" fill="none"/>` +
+      `<g fill="${safeInk}" stroke="none">${left}${bars}${notes}</g>` +
+      `<g fill="none" stroke="${safeInk}">${compassLines}</g>` +
+      `<g fill="${safeInk}" stroke="none">${compassLabels}</g>` +
+      `</g>`
+    );
+  })();
+
+  const clipId = `topo-${(((seed >>> 0) ^ hashText(text)) >>> 0).toString(36)}`;
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${fixed(sheetSide)} ${fixed(sheetSide)}" role="img" aria-label="Topographic map QR code">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${svgHeight}" viewBox="0 0 ${f(sheetWidth)} ${f(sheetHeight)}" role="img" aria-label="Topographic map QR code">` +
     `<title>Topographic map QR code</title>` +
-    `<defs>` +
-    `<clipPath id="${clipId}-map"><rect x="${BORDER}" y="${BORDER}" width="${fixed(viewWidth)}" height="${fixed(viewHeight)}"/></clipPath>` +
-    `<clipPath id="${clipId}-country"><path clip-rule="evenodd" d="M${BORDER} ${BORDER}H${fixed(BORDER + viewWidth)}V${fixed(BORDER + viewHeight)}H${BORDER}Z M${fixed(quietLeft)} ${fixed(quietTop)}H${fixed(quietLeft + quietSize)}V${fixed(quietTop + quietSize)}H${fixed(quietLeft)}Z"/></clipPath>` +
-    `<clipPath id="${clipId}-code"><rect x="${fixed(codeLeft)}" y="${fixed(codeTop)}" width="${n}" height="${n}"/></clipPath>` +
-    `</defs>` +
-    `<rect width="100%" height="100%" fill="${escapeXml(paper)}"/>` +
-    `<g clip-path="url(#${clipId}-map)" fill="none" stroke="${escapeXml(ink)}" stroke-linecap="round" stroke-linejoin="round">` +
-    `<g clip-path="url(#${clipId}-country)">` +
-    `<path d="${gridPath}" stroke-width=".05" stroke-opacity=".24"/>` +
-    `<path d="${thinPath}" stroke-width="${fixed(THIN * 2)}"/>` +
-    `<path d="${thickPath}" stroke-width="${fixed(THICK * 2)}"/>` +
-    `</g>` +
-    `</g>` +
-    `<rect x="${fixed(quietLeft)}" y="${fixed(quietTop)}" width="${fixed(quietSize)}" height="${fixed(quietSize)}" fill="${escapeXml(paper)}"/>` +
-    `<g clip-path="url(#${clipId}-code)" fill="none" stroke="${escapeXml(ink)}" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="${thinPath}" stroke-width="${fixed(THIN * 2)}"/>` +
-    `<path d="${thickPath}" stroke-width="${fixed(THICK * 2)}"/>` +
-    `</g>` +
-    `<g fill="${escapeXml(paper)}" stroke="none">${clears
-      .map(([x, y]) => `<circle cx="${fixed(x)}" cy="${fixed(y)}" r=".48"/>`)
-      .join("")}</g>` +
-    `<g fill="${escapeXml(ink)}" stroke="none">${spots
-      .map(([x, y]) => `<circle cx="${fixed(x)}" cy="${fixed(y)}" r=".33"/>`)
-      .join("")}</g>` +
-    lobes.join("") +
-    `<g clip-path="url(#${clipId}-map)">${ticks}<rect x="${BORDER}" y="${BORDER}" width="${fixed(viewWidth)}" height="${fixed(viewHeight)}" fill="none" stroke="${escapeXml(ink)}" stroke-width=".14"/></g>` +
+    `<defs><clipPath id="${clipId}"><rect width="${viewWidth}" height="${viewHeight}"/></clipPath></defs>` +
+    `<rect width="${f(sheetWidth)}" height="${f(sheetHeight)}" fill="${safePaper}"/>` +
+    `<g transform="translate(${BORDER} ${BORDER})" stroke="${safeInk}" stroke-linecap="round" stroke-linejoin="round" fill="none">` +
+    `<g clip-path="url(#${clipId})"><g transform="translate(-${TRIM} -${TRIM})">` +
+    `<path d="${grid}" stroke-width=".05" stroke-opacity=".28"/>` +
+    `<path d="${thinPath}" stroke-width="${f(THIN * 2)}"/>` +
+    `<path d="${thickPath}" stroke-width="${f(THICK * 2)}"/>` +
+    (() => {
+      const left = PADDING_X - TRIM;
+      const top = PADDING_Y - TRIM;
+      const clear = QUIET_CLEAR;
+      return (
+        `<rect x="${f(left - clear)}" y="${f(top - clear)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
+        `<rect x="${f(left - clear)}" y="${f(top + n)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
+        `<rect x="${f(left - clear)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>` +
+        `<rect x="${f(left + n)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>`
+      );
+    })() +
+    `<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke="none" fill="${safeInk}">${labelsMarkup}${topsMarkup}</g>` +
+    `<g fill="${safePaper}" stroke="none">${clears.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r=".36"/>`).join("")}</g>` +
+    `<g fill="${safeInk}" stroke="none">${spots.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r=".4"/>`).join("")}</g>` +
+    hills +
+    `</g></g>` +
+    `<rect width="${viewWidth}" height="${viewHeight}" stroke-width=".14"/>` +
+    `<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="${safeInk}" stroke="none">${labelX}</g>` +
     legend +
+    `</g>` +
     `</svg>`;
 
   return {
     svg,
     text,
-    modules: Math.round(sheetSide),
+    modules: Math.round(sheetWidth),
     codeModules: n,
-    seed: effectiveSeed,
+    aspect,
+    seed: (seed >>> 0) || 1,
     version,
   };
 }
+
+const PLATE_FONT = `font-family="Helvetica Neue, Helvetica, Arial, sans-serif"`;

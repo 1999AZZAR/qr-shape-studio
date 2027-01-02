@@ -33,7 +33,8 @@ import iconsThumb from "./assets/thumbs/icons.webp";
 import topographyThumb from "./assets/thumbs/topography.webp";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
-import { generateTopography, type TopographyResult } from "./core/topography";
+import { generateTopographyAsync } from "./core/topography/async";
+import type { TopographyResult } from "./core/topography";
 import { writable } from "./core/doodle/engine/index.js";
 import {
   ART_INKS,
@@ -828,36 +829,37 @@ export function App() {
     }
     const key = JSON.stringify([normalizedData, foreground, backgroundColor, shuffleNonce]);
     let cancelled = false;
+    const controller = new AbortController();
     setTopographyBusy(true);
     setError(null);
-    const timer = setTimeout(() => {
-      if (cancelled) {
-        return;
-      }
-      try {
-        const result = generateTopography({
-          data: normalizedData,
-          seed: shuffleNonce + 1,
-          ink: foreground,
-          paper: backgroundColor,
-          size: 1024,
-        });
+    generateTopographyAsync(
+      {
+        data: normalizedData,
+        seed: shuffleNonce + 1,
+        ink: foreground,
+        paper: backgroundColor,
+        size: 1024,
+      },
+      controller.signal,
+    )
+      .then((result) => {
         if (!cancelled) {
           setTopographyResult({ ...result, key });
           setTopographyBusy(false);
           setError(null);
         }
-      } catch (unknownError: unknown) {
-        if (!cancelled) {
-          setTopographyResult(null);
-          setTopographyBusy(false);
-          setError(unknownError instanceof Error ? friendlyError(unknownError.message) : "Unable to build Topography");
+      })
+      .catch((unknownError: unknown) => {
+        if (cancelled || (unknownError instanceof Error && unknownError.name === "AbortError")) {
+          return;
         }
-      }
-    }, 0);
+        setTopographyResult(null);
+        setTopographyBusy(false);
+        setError(unknownError instanceof Error ? friendlyError(unknownError.message) : "Unable to build Topography");
+      });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      controller.abort();
     };
   }, [variant, normalizedData, foreground, backgroundColor, shuffleNonce]);
 
@@ -876,10 +878,14 @@ export function App() {
     () => (halftoneArt ? renderHalftoneSvg(halftoneArt.subcells, foreground, imageBackground, size) : ""),
     [halftoneArt, foreground, imageBackground, size],
   );
+  const topographyHeight = topographyResult ? Math.max(1, Math.round(size * topographyResult.aspect)) : size;
   const topographySvg = useMemo(
     () =>
       topographyResult
-        ? topographyResult.svg.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`)
+        ? topographyResult.svg.replace(
+            /width="\d+" height="\d+"/,
+            `width="${size}" height="${Math.max(1, Math.round(size * topographyResult.aspect))}"`,
+          )
         : "",
     [topographyResult, size],
   );
@@ -946,7 +952,8 @@ export function App() {
       case "topography":
         return topographyResult && topographySvg && topographyResult.text === normalizedData
           ? {
-              ...square,
+              width: size,
+              height: topographyHeight,
               current: topographyResult.key === JSON.stringify([normalizedData, foreground, backgroundColor, shuffleNonce]),
               svg: topographySvg,
               scanSvg: topographySvg,
