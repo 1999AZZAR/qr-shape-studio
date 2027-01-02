@@ -15,7 +15,7 @@ QR Shape Studio turns a link or text into a styled QR code, verifies it with a l
 - **Photo Halftone** — a 3×3 subcell photo texture around the data bits.
 - **Doodle** — two mechanisms: a hand-drawn marker page with doodles and a short message, or **Lettering** with editable top/middle/bottom-right phrases, optional underlines and small line doodles.
 - **Icons** — a grid of flat-colour icons with tweakable ink and fill colours.
-- **Blocks** — colour-codes every Reed-Solomon data block and its lighter error-correction tints across the symbol, with four dark palettes, editable ink/paper, margin and error-correction controls.
+- **Blocks** — colour-codes every Reed-Solomon data block across the symbol. **Weave** draws pastel byte trails behind rounded data tiles with diamond repair markers for error correction; **Tiles** keeps the flat block map. Four curated palettes, editable ink/paper, margin and error-correction controls.
 - **Topography** — a contour-map sheet where elevation contours, grid, ticks, scale bars and compass are solved around the QR modules; editable ink and paper colours plus a deterministic Shuffle terrain.
 
 ### Customization
@@ -71,7 +71,7 @@ The development server listens on http://127.0.0.1:5173/.
 ## Testing and verification
 
 ```sh
-npm test          # Vitest: 282 tests across renderer, cache, export, PWA, doodle and topography scannability
+npm test          # Vitest: 283 tests across renderer, cache, export, PWA, doodle and topography scannability
 npm run build     # tsc + Vite production build
 npm audit         # expect 0 vulnerabilities
 ```

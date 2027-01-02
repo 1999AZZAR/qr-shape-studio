@@ -222,7 +222,13 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
   await page.getByRole("group", { name: "Error correction" }).getByRole("button", { name: /^M/ }).click();
   check((await verdict(page)) === "pass", "blocks at ECC M scans");
   const blockSvg = await page.locator(".svg-canvas").innerHTML();
-  check(blockSvg.includes("#0b2a6f"), "blocks uses palette colours");
+  check(blockSvg.includes("#1e3a8a"), "blocks uses palette colours");
+  check(blockSvg.includes("woven from its data and error-correction blocks"), "blocks default uses weave look");
+  await page.getByRole("group", { name: "Block look" }).getByRole("button", { name: "Tiles", exact: true }).click();
+  check((await verdict(page)) === "pass", "blocks tiles look scans");
+  const tileSvg = await page.locator(".svg-canvas").innerHTML();
+  check(tileSvg.includes('shape-rendering="crispEdges"'), "blocks tiles uses flat rendering");
+  await page.getByRole("group", { name: "Block look" }).getByRole("button", { name: "Weave", exact: true }).click();
   await frame(page, "Portrait");
   check((await verdict(page)) === "pass", "blocks poster scans");
   await page.context().close();

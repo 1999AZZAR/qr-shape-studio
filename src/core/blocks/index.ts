@@ -4,6 +4,7 @@ import type { ErrorCorrection } from "../qr/types";
 import { contrastRatio, parseHex } from "../scan/contrast";
 
 export type BlockPalette = "signal" | "blueprint" | "earth" | "mono";
+export type BlockLook = "weave" | "tiles";
 
 export interface BlocksOptions {
   data: string;
@@ -11,6 +12,7 @@ export interface BlocksOptions {
   ink?: string;
   paper?: string;
   palette?: BlockPalette;
+  look?: BlockLook;
   size?: number;
   margin?: number;
 }
@@ -28,10 +30,10 @@ export interface BlocksResult {
 
 /** Data-codeword colours, one per RS block (cycled); error-correction modules use a tint of the same hue. */
 export const BLOCK_PALETTES: ReadonlyArray<{ id: BlockPalette; name: string; colors: readonly string[] }> = [
-  { id: "signal", name: "Signal", colors: ["#b00020", "#0b4fb3", "#006b45", "#6b21a8", "#9a4600", "#00626e"] },
-  { id: "blueprint", name: "Blueprint", colors: ["#0b2a6f", "#00606b", "#3730a3", "#075985", "#5b2a86", "#1d4ed8"] },
-  { id: "earth", name: "Earth", colors: ["#7c2d12", "#3f6212", "#713f12", "#14532d", "#881337", "#57534e"] },
-  { id: "mono", name: "Mono", colors: ["#1f2937", "#475569", "#0b0f17", "#374151", "#2b2b2b", "#334155"] },
+  { id: "signal", name: "Signal", colors: ["#b42318", "#9a3412", "#a21caf", "#7f1d1d"] },
+  { id: "blueprint", name: "Blueprint", colors: ["#1e3a8a", "#0e7490", "#3730a3", "#075985"] },
+  { id: "earth", name: "Earth", colors: ["#3f6212", "#166534", "#854d0e", "#713f12"] },
+  { id: "mono", name: "Mono", colors: ["#111827", "#334155", "#1e293b", "#475569"] },
 ];
 
 const MAX_VERSION = 10;
@@ -40,10 +42,11 @@ const DEFAULT_INK = "#111827";
 const DEFAULT_PAPER = "#ffffff";
 const DEFAULT_SIZE = 1024;
 const DEFAULT_MARGIN = 4;
-const EC_TINT = 0.36;
-const EC_TINT_STEP = 0.04;
-const EC_MIN_CONTRAST = 3.5;
+const EC_TINT = 0.28;
+const EC_TINT_STEP = 0.03;
+const EC_MIN_CONTRAST = 4.5;
 const LEVELS: readonly ErrorCorrection[] = ["L", "M", "Q", "H"];
+const LOOKS: readonly BlockLook[] = ["weave", "tiles"];
 
 // Indexed by version - 1; columns are L, M, Q, H (ISO/IEC 18004, table 9).
 const TOTAL_CODEWORDS = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346];
@@ -211,37 +214,65 @@ function encode(data: string, errorCorrection: ErrorCorrection) {
   }
 }
 
-export function generateBlocks(options: BlocksOptions): BlocksResult {
-  const { data, errorCorrection, palette = "signal", size = DEFAULT_SIZE, margin = DEFAULT_MARGIN } = options;
-  const ink = requireHex(options.ink ?? DEFAULT_INK, "ink");
-  const paper = requireHex(options.paper ?? DEFAULT_PAPER, "paper");
-  const colors = BLOCK_PALETTES.find(({ id }) => id === palette)?.colors;
-  if (!colors) {
-    throw new Error("Unknown Blocks palette.");
-  }
-  if (!LEVELS.includes(errorCorrection)) {
-    throw new Error("Blocks error correction must be L, M, Q or H.");
-  }
-  if (!Number.isInteger(size) || size <= 0) {
-    throw new Error("Blocks size must be a positive whole number of pixels.");
-  }
-  if (!Number.isInteger(margin) || margin < 0) {
-    throw new Error("Blocks margin must be a whole number of modules, 0 or more.");
-  }
+interface ByteTrail {
+  role: "data" | "ec";
+  block: number;
+  codeword: number;
+  points: Array<[number, number]>;
+}
 
-  const qr = encode(data, errorCorrection);
-  if (qr.version > MAX_VERSION) {
-    throw new Error(TOO_LONG);
-  }
+function byteTrails(layout: BlocksLayout, margin: number): ByteTrail[] {
+  const groups = new Map<
+    string,
+    { role: "data" | "ec"; block: number; codeword: number; bits: Array<[number, number, number]> }
+  >();
+  layout.cells.forEach((cells, row) => {
+    cells.forEach((cell, column) => {
+      if (cell.role !== "data" && cell.role !== "ec") return;
+      const key = `${cell.role}:${cell.block}:${cell.codeword}`;
+      let trail = groups.get(key);
+      if (!trail) {
+        trail = { role: cell.role, block: cell.block, codeword: cell.codeword, bits: [] };
+        groups.set(key, trail);
+      }
+      trail.bits.push([margin + column + 0.5, margin + row + 0.5, cell.bit]);
+    });
+  });
+  return Array.from(groups.values()).map(({ role, block, codeword, bits }) => ({
+    role,
+    block,
+    codeword,
+    // Bit 7 was written first, so reversing bit order reconstructs the zigzag trail.
+    points: bits
+      .slice()
+      .sort((a, b) => b[2] - a[2])
+      .map(([x, y]) => [x, y] as [number, number]),
+  }));
+}
 
-  const layout = blocksLayout(qr.version, errorCorrection);
-  const tints = colors.map((color) => errorCorrectionTint(color, paper));
+function trailPath(points: Array<[number, number]>): string {
+  if (!points.length) return "";
+  return `M${points.map(([x, y]) => `${f(x)} ${f(y)}`).join("L")}`;
+}
+
+const f = (value: number) => +value.toFixed(2);
+
+function renderTiles(
+  layout: BlocksLayout,
+  qr: ReturnType<typeof encode>,
+  ink: string,
+  paper: string,
+  colors: readonly string[],
+  tints: string[],
+  margin: number,
+  total: number,
+  size: number,
+): string {
   const fillOf = (cell: BlockModule): string => {
     if (cell.role === "data") return colors[cell.block % colors.length];
     if (cell.role === "ec") return tints[cell.block % tints.length];
     return ink;
   };
-
   // Horizontal runs of one colour become one rect, grouped by fill.
   const groups = new Map<string, string[]>();
   layout.cells.forEach((cells, row) => {
@@ -260,14 +291,166 @@ export function generateBlocks(options: BlocksOptions): BlocksResult {
       start = column;
     }
   });
-
-  const total = layout.size + margin * 2;
-  const svg = [
+  return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${total} ${total}" role="img" aria-label="Generated QR code" shape-rendering="crispEdges">`,
     `<rect width="${total}" height="${total}" fill="${paper}"/>`,
     ...Array.from(groups, ([fill, rects]) => `<g fill="${fill}">${rects.join("")}</g>`),
     "</svg>",
   ].join("");
+}
+
+function renderWeave(
+  layout: BlocksLayout,
+  qr: ReturnType<typeof encode>,
+  ink: string,
+  paper: string,
+  colors: readonly string[],
+  tints: string[],
+  margin: number,
+  total: number,
+  size: number,
+): string {
+  const trails = byteTrails(layout, margin);
+  const pastel = (color: string) => mix(color, paper, 0.9);
+  const ribbonEdge = (color: string) => mix(color, paper, 0.64);
+  const ribbonData: string[] = [];
+  const ribbonEc: string[] = [];
+  for (const trail of trails) {
+    const color = colors[trail.block % colors.length];
+    const path = trailPath(trail.points);
+    if (trail.role === "data") {
+      ribbonData.push(
+        `<path d="${path}" stroke="${pastel(color)}" stroke-width=".92" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+      );
+    } else {
+      ribbonEc.push(
+        `<path d="${path}" stroke="${ribbonEdge(color)}" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+          `<path d="${path}" stroke="${pastel(color)}" stroke-width=".74" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+      );
+    }
+  }
+
+  const sizeModules = layout.size;
+  const finderBoxes: Array<[number, number, number]> = [
+    [0, 0, 7],
+    [sizeModules - 7, 0, 7],
+    [0, sizeModules - 7, 7],
+  ];
+  const alignBoxes: Array<[number, number, number]> = [];
+  const centres = alignmentCentres(sizeModules);
+  for (const row of centres) {
+    for (const col of centres) {
+      const onFinder =
+        (row === 6 && (col === 6 || col === sizeModules - 7)) ||
+        (row === sizeModules - 7 && col === 6);
+      if (!onFinder) alignBoxes.push([col - 2, row - 2, 5]);
+    }
+  }
+  const specialBoxes = [...finderBoxes, ...alignBoxes];
+  const inSpecial = (col: number, row: number) =>
+    specialBoxes.some(([boxCol, boxRow, side]) => col >= boxCol && col < boxCol + side && row >= boxRow && row < boxRow + side);
+
+  const tilesByFill = new Map<string, string[]>();
+  const ecDiamondsByFill = new Map<string, string[]>();
+  const inkRects: string[] = [];
+  layout.cells.forEach((cells, row) => {
+    cells.forEach((cell, column) => {
+      if (!qr.modules.get(row, column)) return;
+      const x = margin + column;
+      const y = margin + row;
+      if (inSpecial(column, row)) return;
+      if (cell.role === "function" || cell.role === "remainder") {
+        inkRects.push(`<rect x="${f(x + 0.03)}" y="${f(y + 0.03)}" width=".94" height=".94" rx=".16" ry=".16"/>`);
+        return;
+      }
+      const color = colors[cell.block % colors.length];
+      if (cell.role === "data") {
+        const list = tilesByFill.get(color) ?? [];
+        list.push(
+          `<rect x="${f(x + 0.03)}" y="${f(y + 0.03)}" width=".94" height=".94" rx=".18" ry=".18"/>`,
+        );
+        tilesByFill.set(color, list);
+        return;
+      }
+      const tint = tints[cell.block % tints.length];
+      const list = tilesByFill.get(tint) ?? [];
+      list.push(
+        `<rect x="${f(x + 0.03)}" y="${f(y + 0.03)}" width=".94" height=".94" rx=".18" ry=".18"/>`,
+      );
+      tilesByFill.set(tint, list);
+      const cx = x + 0.5;
+      const cy = y + 0.5;
+      const diamonds = ecDiamondsByFill.get(color) ?? [];
+      diamonds.push(
+        `<path d="M${f(cx)} ${f(cy - 0.3)}L${f(cx + 0.3)} ${f(cy)}L${f(cx)} ${f(cy + 0.3)}L${f(cx - 0.3)} ${f(cy)}Z"/>`,
+      );
+      ecDiamondsByFill.set(color, diamonds);
+    });
+  });
+
+  const eyes: string[] = [];
+  for (const [boxCol, boxRow, side] of specialBoxes) {
+    const x = margin + boxCol;
+    const y = margin + boxRow;
+    const outer = side === 7 ? 0.9 : 0.65;
+    const innerInset = side === 7 ? 1 : 1;
+    const innerSide = side === 7 ? 5 : 3;
+    const centreInset = side === 7 ? 2 : 2;
+    const centreSide = side === 7 ? 3 : 1;
+    eyes.push(
+      `<rect x="${x}" y="${y}" width="${side}" height="${side}" fill="${paper}"/>` +
+        `<rect x="${f(x + 0.04)}" y="${f(y + 0.04)}" width="${f(side - 0.08)}" height="${f(side - 0.08)}" rx="${outer}" fill="${ink}"/>` +
+        `<rect x="${x + innerInset}" y="${y + innerInset}" width="${innerSide}" height="${innerSide}" rx="${side === 7 ? 0.6 : 0.35}" fill="${paper}"/>` +
+        `<rect x="${x + centreInset}" y="${y + centreInset}" width="${centreSide}" height="${centreSide}" rx="${side === 7 ? 0.35 : 0.12}" fill="${ink}"/>`,
+    );
+  }
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${total} ${total}" role="img" aria-label="Generated QR code" shape-rendering="geometricPrecision">`,
+    `<title>QR code woven from its data and error-correction blocks</title>`,
+    `<rect width="${total}" height="${total}" fill="${paper}"/>`,
+    `<g>${ribbonData.join("")}${ribbonEc.join("")}</g>`,
+    ...Array.from(tilesByFill, ([fill, shapes]) => `<g fill="${fill}">${shapes.join("")}</g>`),
+    ...Array.from(ecDiamondsByFill, ([fill, shapes]) => `<g fill="${fill}">${shapes.join("")}</g>`),
+    `<g fill="${ink}">${inkRects.join("")}</g>`,
+    `<g>${eyes.join("")}</g>`,
+    "</svg>",
+  ].join("");
+}
+
+export function generateBlocks(options: BlocksOptions): BlocksResult {
+  const { data, errorCorrection, palette = "signal", look = "weave", size = DEFAULT_SIZE, margin = DEFAULT_MARGIN } = options;
+  const ink = requireHex(options.ink ?? DEFAULT_INK, "ink");
+  const paper = requireHex(options.paper ?? DEFAULT_PAPER, "paper");
+  const colors = BLOCK_PALETTES.find(({ id }) => id === palette)?.colors;
+  if (!colors) {
+    throw new Error("Unknown Blocks palette.");
+  }
+  if (!LEVELS.includes(errorCorrection)) {
+    throw new Error("Blocks error correction must be L, M, Q or H.");
+  }
+  if (!LOOKS.includes(look)) {
+    throw new Error("Blocks look must be weave or tiles.");
+  }
+  if (!Number.isInteger(size) || size <= 0) {
+    throw new Error("Blocks size must be a positive whole number of pixels.");
+  }
+  if (!Number.isInteger(margin) || margin < 0) {
+    throw new Error("Blocks margin must be a whole number of modules, 0 or more.");
+  }
+
+  const qr = encode(data, errorCorrection);
+  if (qr.version > MAX_VERSION) {
+    throw new Error(TOO_LONG);
+  }
+
+  const layout = blocksLayout(qr.version, errorCorrection);
+  const tints = colors.map((color) => errorCorrectionTint(color, paper));
+  const total = layout.size + margin * 2;
+  const svg =
+    look === "tiles"
+      ? renderTiles(layout, qr, ink, paper, colors, tints, margin, total, size)
+      : renderWeave(layout, qr, ink, paper, colors, tints, margin, total, size);
 
   return {
     svg,

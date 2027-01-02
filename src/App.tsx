@@ -36,7 +36,7 @@ import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
 import { generateTopographyAsync } from "./core/topography/async";
 import type { TopographyResult } from "./core/topography";
-import { BLOCK_PALETTES, generateBlocks, type BlockPalette, type BlocksResult } from "./core/blocks";
+import { BLOCK_PALETTES, generateBlocks, type BlockLook, type BlockPalette, type BlocksResult } from "./core/blocks";
 import { IDENTITY_TRANSFORM, isIdentityTransform, transformSvg, type TransformOptions } from "./core/transform";
 import { writable } from "./core/doodle/engine/index.js";
 import {
@@ -336,6 +336,7 @@ export function App() {
   const [topographyResult, setTopographyResult] = useState<(TopographyResult & { key: string }) | null>(null);
   const [topographyBusy, setTopographyBusy] = useState(false);
   const [blockPalette, setBlockPalette] = useState<BlockPalette>("signal");
+  const [blockLook, setBlockLook] = useState<BlockLook>("weave");
   const [blocksResult, setBlocksResult] = useState<(BlocksResult & { key: string }) | null>(null);
   const [rotation, setRotation] = useState(0);
   const [skewX, setSkewX] = useState(0);
@@ -879,6 +880,7 @@ export function App() {
     foreground,
     backgroundColor,
     blockPalette,
+    blockLook,
     margin,
     size,
   ]);
@@ -898,6 +900,7 @@ export function App() {
         ink: foreground,
         paper: backgroundColor,
         palette: blockPalette,
+        look: blockLook,
         size,
         margin,
       });
@@ -907,7 +910,7 @@ export function App() {
       setBlocksResult(null);
       setError(unknownError instanceof Error ? friendlyError(unknownError.message) : "Unable to build Blocks");
     }
-  }, [variant, normalizedData, errorCorrection, foreground, backgroundColor, blockPalette, margin, size, blocksKey]);
+  }, [variant, normalizedData, errorCorrection, foreground, backgroundColor, blockPalette, blockLook, margin, size, blocksKey]);
 
   const transformOptions = useMemo<TransformOptions>(
     () => ({
@@ -1773,7 +1776,7 @@ export function App() {
                     : isTopo
                       ? "Contour map"
                       : isBlocks
-                        ? `${capitalise(blockPalette)} palette`
+                        ? `${capitalise(blockLook)} · ${capitalise(blockPalette)}`
                         : undefined
               }
             >
@@ -1973,9 +1976,18 @@ export function App() {
                     <p className="field-note">
                       Version {blocksResult.version} · {blocksResult.blocks} data block
                       {blocksResult.blocks === 1 ? "" : "s"} · {blocksResult.errorCodewords} error-correction codewords.
-                      Data modules use the palette; lighter tints are error correction.
+                      Weave adds pastel byte trails and diamond repair markers; Tiles is the flat block map.
                     </p>
                   ) : null}
+                  <Segmented
+                    title="Block look"
+                    options={[
+                      { value: "weave", label: "Weave" },
+                      { value: "tiles", label: "Tiles" },
+                    ]}
+                    value={blockLook}
+                    onChange={setBlockLook}
+                  />
                 </>
               ) : null}
               {isTopo ? (

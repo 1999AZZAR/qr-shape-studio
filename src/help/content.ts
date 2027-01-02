@@ -37,7 +37,7 @@ export const HELP = {
   },
   "blocks-palette": {
     name: "Block palette",
-    body: "Each colour is one Reed-Solomon data block; lighter tints are its error-correction codewords. Changing the palette or error correction redraws the module map while keeping modules dark on light.",
+    body: "Each colour is one Reed-Solomon data block; lighter tints and diamonds mark its error-correction codewords. Weave draws each byte as a pastel ribbon behind the tiles; Tiles keeps the flat colour map.",
   },
   transform: {
     name: "Transform",

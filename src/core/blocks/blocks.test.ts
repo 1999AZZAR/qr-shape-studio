@@ -113,24 +113,36 @@ describe("blocks scannability", () => {
 });
 
 describe("blocks output", () => {
-  it("colours data and error correction differently for every block", () => {
+  it("colours data and error correction differently for every block in tiles mode", () => {
     for (const { id, colors } of BLOCK_PALETTES) {
-      const { svg } = generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H", palette: id });
+      const { svg } = generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H", palette: id, look: "tiles" });
       const fills = new Set(Array.from(svg.matchAll(/<g fill="(#[0-9a-f]{6})"/g), (match) => match[1]));
-      // Ink, one fill per data colour and one per tint.
-      expect(fills.size).toBe(colors.length * 2 + 1);
+      // Every data colour is present, plus a distinct lighter tint for each block.
+      for (const color of colors) expect(fills.has(color), `${id} data fill`).toBe(true);
+      const tints = Array.from(fills).filter((fill) => fill !== "#111827" && !colors.includes(fill));
+      expect(tints).toHaveLength(colors.length);
     }
   });
 
   it("keeps every error-correction tint lighter than every data colour", () => {
     for (const { id, colors } of BLOCK_PALETTES) {
-      const { svg } = generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H", palette: id });
-      const tints = Array.from(svg.matchAll(/<g fill="(#[0-9a-f]{6})"/g), (match) => match[1]).filter(
-        (fill) => fill !== "#111827" && !colors.includes(fill),
-      );
+      const { svg } = generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H", palette: id, look: "tiles" });
+      const fills = Array.from(svg.matchAll(/<g fill="(#[0-9a-f]{6})"/g), (match) => match[1]);
+      const tints = fills.filter((fill) => fill !== "#111827" && !colors.includes(fill));
       expect(tints).toHaveLength(colors.length);
       expect(Math.min(...tints.map(relativeLuminance)), id).toBeGreaterThan(Math.max(...colors.map(relativeLuminance)));
     }
+  });
+
+  it("weaves data and error-correction byte trails into the background", () => {
+    const { svg } = generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H" });
+    expect(svg).toContain("woven from its data and error-correction blocks");
+    expect(svg).toContain("stroke-linecap=\"round\"");
+    expect(svg).toMatch(/<path d="M[^"]+" stroke="#[0-9a-f]{6}" stroke-width="\.92"/);
+    expect(svg).toContain('rx=".18"');
+    expect(svg).not.toBe(
+      generateBlocks({ data: "Ab".repeat(55), errorCorrection: "H", look: "tiles" }).svg,
+    );
   });
 
   it("reports block metadata that follows the ECC level", () => {
@@ -151,7 +163,9 @@ describe("blocks output", () => {
   it("sizes the SVG and its quiet zone", () => {
     const { svg } = generateBlocks({ data: "A", errorCorrection: "M", size: 300 });
     expect(svg).toContain('width="300" height="300" viewBox="0 0 29 29"');
-    expect(svg).toContain('shape-rendering="crispEdges"');
+    expect(svg).toContain('shape-rendering="geometricPrecision"');
+    const tiles = generateBlocks({ data: "A", errorCorrection: "M", size: 300, look: "tiles" }).svg;
+    expect(tiles).toContain('shape-rendering="crispEdges"');
   });
 
   it("is deterministic", () => {
@@ -171,5 +185,6 @@ describe("blocks output", () => {
     expect(() => generateBlocks({ ...base, paper: "white" })).toThrow(/paper/);
     expect(() => generateBlocks({ ...base, size: 0 })).toThrow(/size/);
     expect(() => generateBlocks({ ...base, margin: -1 })).toThrow(/margin/);
+    expect(() => generateBlocks({ ...base, look: "glitch" } as never)).toThrow(/look/);
   });
 });
