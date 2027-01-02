@@ -75,9 +75,9 @@ const push = (bits, value, len) => {
   for (let i = len - 1; i >= 0; i--) bits.push((value >> i) & 1);
 };
 
-// Scheme and host are case-insensitive, so they may be upper-cased into the
-// denser alphanumeric mode. The text is then cut into digit, alphanumeric and
-// byte runs at the cheapest places: every bit saved is a bit the drawing can use.
+// The exact payload is preserved case-for-case so case-sensitive paths, tokens
+// and text stay intact. It is cut into digit, alphanumeric and byte runs at the
+// cheapest places: every bit saved is a bit the drawing can use.
 const MODES = [
   { id: 1, count: [10, 12], fits: (c) => c >= 48 && c < 58, cost: 20 }, // costs are in sixths of a bit
   { id: 2, count: [9, 11], fits: (c) => ALNUM.includes(String.fromCharCode(c)), cost: 33 },
@@ -85,9 +85,7 @@ const MODES = [
 ];
 function encode(text, version = 1) {
   const wide = version > 9 ? 1 : 0; // bigger codes write run lengths with more bits
-  const bytes = [
-    ...new TextEncoder().encode(text.replace(/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?/i, (m) => m.toUpperCase())),
-  ];
+  const bytes = [...new TextEncoder().encode(text)];
   let best = MODES.map((m) => ({ bits: (4 + m.count[wide]) * 6, runs: [[m, 0]] }));
   bytes.forEach((c, i) => {
     best = best.map((b, k) =>

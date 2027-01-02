@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Art } from "./engine/index.js";
+import { solve, type Art } from "./engine/index.js";
 import {
   canDraw,
   defaultMessage,
@@ -8,6 +8,33 @@ import {
   renderArtSvg,
 } from "./generate";
 import { improvement, MIN_STEPS, PATIENCE } from "./engine/search.js";
+import { renderQArtSvg } from "../qart";
+import { decode, rasterize } from "../../test/decode";
+
+describe("doodle engine payload preservation", () => {
+  it.each([
+    "https://example.com/Path/To/Page?Token=AbC&x=Y",
+    "https://s.id/AbCd",
+    "Mixed Case Text 123",
+    "hello world",
+  ])("encodes %s without changing case", (text) => {
+    const version = 5;
+    const n = 17 + 4 * version;
+    const result = solve({
+      text,
+      version,
+      target: Array.from({ length: n }, () => new Array<number>(n).fill(0)),
+      weight: Array.from({ length: n }, () => new Array<number>(n).fill(1)),
+      spend: 0,
+      worth: 0,
+      passes: 0,
+    });
+    const matrix = result.matrix.map((row) => row.map(Boolean));
+    const side = (n + 8) * 10;
+    const svg = renderQArtSvg(matrix, "#000000", "#ffffff", side);
+    expect(decode(rasterize(svg, side))).toBe(text);
+  });
+});
 
 describe("doodle search budget", () => {
   it("is done on a fast device once its planned time is up", () => {

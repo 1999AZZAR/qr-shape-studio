@@ -1,10 +1,5 @@
 import jsQR from "jsqr";
 
-/** Scheme and host are case-insensitive and the solver upper-cases them. */
-export function canonical(text: string): string {
-  return text.replace(/^https?:\/\/[^/?#]*/i, (match) => match.toLowerCase());
-}
-
 function createCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width));
@@ -156,7 +151,7 @@ export async function isReadable(
       return false;
     }
     const got = read(view());
-    if (got === null || canonical(got) !== canonical(text)) {
+    if (got === null || got !== text) {
       return false;
     }
     await new Promise<void>((resolve) => {

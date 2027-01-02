@@ -1,5 +1,4 @@
 import jsQR from "jsqr";
-import { canonical } from "../scan/check";
 
 export interface PngDeps {
   createImage: () => HTMLImageElement;
@@ -62,7 +61,7 @@ function verifyCanvas(
   ctx.drawImage(canvas, 0, 0, checkWidth, checkHeight);
   const image = ctx.getImageData(0, 0, checkWidth, checkHeight);
   const got = jsQR(image.data, checkWidth, checkHeight, { inversionAttempts: "dontInvert" });
-  if (!got || canonical(got.data) !== canonical(expectedText)) {
+  if (!got || got.data !== expectedText) {
     throw new Error("PNG cannot be read at this size");
   }
 }
