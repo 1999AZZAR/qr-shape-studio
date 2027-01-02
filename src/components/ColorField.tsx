@@ -66,7 +66,9 @@ export function ColorField({
         <label htmlFor={id}>{label}</label>
       </FieldHead>
       <div className={invalid ? "color-control invalid" : "color-control"}>
-      <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+      <span className="color-swatch" style={{ backgroundColor: value }}>
+        <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+      </span>
       <input
         aria-label={`${label} hex colour`}
         aria-invalid={invalid}
