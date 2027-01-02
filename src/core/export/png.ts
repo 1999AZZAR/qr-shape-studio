@@ -60,7 +60,7 @@ function verifyCanvas(
   ctx.fillRect(0, 0, checkWidth, checkHeight);
   ctx.drawImage(canvas, 0, 0, checkWidth, checkHeight);
   const image = ctx.getImageData(0, 0, checkWidth, checkHeight);
-  const got = jsQR(image.data, checkWidth, checkHeight, { inversionAttempts: "dontInvert" });
+  const got = jsQR(image.data, checkWidth, checkHeight, { inversionAttempts: "attemptBoth" });
   if (!got || got.data !== expectedText) {
     throw new Error("PNG cannot be read at this size");
   }

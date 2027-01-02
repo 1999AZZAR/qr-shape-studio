@@ -1,7 +1,7 @@
 import type { DotShape, ErrorCorrection } from "../core/qr";
 import { contrastRatio } from "../core/scan/contrast";
 
-export type Variant = "classic" | "fluid" | "pixel" | "halftone" | "doodle" | "icons" | "topography";
+export type Variant = "classic" | "fluid" | "pixel" | "halftone" | "doodle" | "icons" | "blocks" | "topography";
 export type FixKind = "colors" | "poster-colors" | "margin" | "ecc" | "logo-size" | "shapes";
 
 export interface ScanContext {
@@ -30,13 +30,14 @@ const GENERIC: Record<Variant, string> = {
   halftone: "Lower the photo strength, raise contrast or try another image.",
   doodle: "Press Shuffle or try another ink.",
   icons: "Try another ink or a lighter fill, or press Shuffle.",
+  blocks: "Try another palette, lower error correction or shorter content.",
   topography: "Press Shuffle or choose a darker ink and lighter paper.",
 };
 
 /** The likeliest cause of a scan failure first, with one change that addresses it and is not already in place. */
 export function scanAdvice(context: ScanContext): Advice {
   const { variant, shape, finderShape } = context;
-  const modules = variant === "classic" || variant === "fluid";
+  const modules = variant === "classic" || variant === "fluid" || variant === "blocks";
   if (context.contrastNote) {
     return { message: context.contrastNote, fix: { kind: "colors", label: "Restore readable colours" } };
   }

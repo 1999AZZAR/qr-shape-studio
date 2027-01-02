@@ -19,6 +19,7 @@ describe("HELP", () => {
   it("keeps the key topics and stays small", () => {
     expect(entries.map(([id]) => id).sort()).toEqual(
       [
+        "blocks-palette",
         "content",
         "custom-path",
         "doodle-mechanism",
@@ -32,6 +33,7 @@ describe("HELP", () => {
         "pixel-detail",
         "poster",
         "scan",
+        "transform",
       ],
     );
   });

@@ -61,7 +61,7 @@ function read(source: HTMLCanvasElement): string | null {
     return null;
   }
   const { data, width, height } = ctx.getImageData(0, 0, source.width, source.height);
-  return jsQR(data, width, height, { inversionAttempts: "dontInvert" })?.data ?? null;
+  return jsQR(data, width, height, { inversionAttempts: "attemptBoth" })?.data ?? null;
 }
 
 function scaled(source: HTMLCanvasElement, width: number, height: number): HTMLCanvasElement {

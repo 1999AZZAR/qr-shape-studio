@@ -48,7 +48,7 @@ export function contrastWarning(colors: string[], background: string): string | 
     return `Low contrast (${worst.toFixed(1)}:1). Aim for at least 4.5:1.`;
   }
   if (colors.some((color) => !isDarkOnLight(color, background))) {
-    return "Light modules on a dark background may not scan. Use dark modules on a light background.";
+    return "Light modules on a dark background may not scan in every app. Test with your phone before printing.";
   }
   return null;
 }

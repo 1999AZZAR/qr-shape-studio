@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateQRCode } from "../core/qr";
 import { contrastRatio } from "../core/scan/contrast";
-import { decode, rasterize } from "../test/decode";
+import { decodeBoth, rasterize } from "../test/decode";
 import { COLOR_PRESETS } from "./presets";
 
 describe("colour presets", () => {
@@ -14,6 +14,6 @@ describe("colour presets", () => {
       dot: { shape: "rounded", color: code },
       export: { background: { type: "colored", color: background }, margin: 4 },
     });
-    expect(decode(rasterize(qr.svg, (qr.modules + 8) * 10))).toBe(data);
+    expect(decodeBoth(rasterize(qr.svg, (qr.modules + 8) * 10))).toBe(data);
   });
 });

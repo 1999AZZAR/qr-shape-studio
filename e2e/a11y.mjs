@@ -120,7 +120,7 @@ async function auditHelp(page, label, { interact }) {
 const counts = {};
 for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]) {
   const page = await open({ width, height });
-  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons", "Topo"]) {
+  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons", "Blocks", "Topo"]) {
     await variant(page, name);
     await expandAll(page);
     if (name === "Classic") {
@@ -134,7 +134,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
       // Doodle generation is random and may legitimately give up; the help must work either way.
       await page.locator(".svg-canvas, .error-state:not(:has-text('Drawing'))").first().waitFor({ timeout: 120000 });
     }
-    if (name === "Topo") {
+    if (name === "Topo" || name === "Blocks") {
       await page.locator(".scan-badge.pass, .scan-badge.fail").waitFor({ timeout: 60000 });
     }
     await page.waitForTimeout(600);
@@ -206,6 +206,49 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
   check((await verdict(page)) === "pass", "topography custom ink and paper scan");
   const topoSvg = await page.locator(".svg-canvas").innerHTML();
   check(topoSvg.includes("#0f3d2e") && topoSvg.includes("#f4f1e8"), "topography applies chosen colours");
+  await page.context().close();
+}
+
+// Blocks error-correction map, Transform controls and inverted colours.
+{
+  const page = await open();
+  await expandAll(page);
+  await variant(page, "Blocks");
+  check((await verdict(page)) === "pass", "blocks default scans");
+  const blockNote = await page.locator('[data-section="style"] .field-note').first().innerText();
+  check(/data block/.test(blockNote) && /error-correction codewords/.test(blockNote), "blocks explains block metadata");
+  await page.getByRole("group", { name: "Block palette" }).getByRole("button", { name: "Blueprint", exact: true }).click();
+  check((await verdict(page)) === "pass", "blocks blueprint palette scans");
+  await page.getByRole("group", { name: "Error correction" }).getByRole("button", { name: /^M/ }).click();
+  check((await verdict(page)) === "pass", "blocks at ECC M scans");
+  const blockSvg = await page.locator(".svg-canvas").innerHTML();
+  check(blockSvg.includes("#0b2a6f"), "blocks uses palette colours");
+  await frame(page, "Portrait");
+  check((await verdict(page)) === "pass", "blocks poster scans");
+  await page.context().close();
+}
+{
+  const page = await open();
+  await expandAll(page);
+  await page.locator("#rotation").fill("10");
+  await page.locator("#skew-x").fill("6");
+  check((await verdict(page)) === "pass", "transformed classic scans");
+  const meta = await page.locator(".proof-meta").innerText();
+  check(/1024×\d+ px/.test(meta), `transformed proof uses whole pixels: ${meta}`);
+  const tilted = await page.locator(".svg-canvas").innerHTML();
+  check(tilted.includes("matrix("), "transform wraps artwork in a matrix");
+  await button(page, "Reset transform").click();
+  check((await verdict(page)) === "pass", "reset transform scans");
+  await page.getByRole("button", { name: "Inverted ink", exact: true }).click();
+  check((await verdict(page)) === "pass", "inverted ink scans");
+  check((await page.locator(".warning").innerText()).includes("Light modules on a dark background"), "inverted colours warned");
+  const downloads = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await button(page, "Download SVG").click();
+  await page.waitForTimeout(150);
+  await button(page, "Download PNG").click();
+  await page.waitForTimeout(1000);
+  check(downloads.includes("qr-classic-glassgallery.my.id.png"), "inverted PNG export works");
   await page.context().close();
 }
 

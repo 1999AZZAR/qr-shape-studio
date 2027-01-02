@@ -53,6 +53,10 @@ export function decode({ data, width, height }: Raster): string | null {
   return jsQR(data, width, height, { inversionAttempts: "dontInvert" })?.data ?? null;
 }
 
+export function decodeBoth({ data, width, height }: Raster): string | null {
+  return jsQR(data, width, height, { inversionAttempts: "attemptBoth" })?.data ?? null;
+}
+
 export function pixelAt({ data, width }: Raster, x: number, y: number): number[] {
   const offset = (y * width + x) * 4;
   return Array.from(data.slice(offset, offset + 3));

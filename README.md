@@ -8,14 +8,20 @@ QR Shape Studio turns a link or text into a styled QR code, verifies it with a l
 
 ## Features
 
-### Seven styles
+### Eight styles
 - **Classic** — square, rounded, circle, diamond or custom dot shapes; independent eye shapes; gradients and a centre logo.
 - **Fluid** — connected, neighbour-aware modules with unified corner eyes.
 - **Pixel Art** — solves your image into the QR modules themselves (QArt-style).
 - **Photo Halftone** — a 3×3 subcell photo texture around the data bits.
 - **Doodle** — two mechanisms: a hand-drawn marker page with doodles and a short message, or **Lettering** with editable top/middle/bottom-right phrases, optional underlines and small line doodles.
 - **Icons** — a grid of flat-colour icons with tweakable ink and fill colours.
+- **Blocks** — colour-codes every Reed-Solomon data block and its lighter error-correction tints across the symbol, with four dark palettes, editable ink/paper, margin and error-correction controls.
 - **Topography** — a contour-map sheet where elevation contours, grid, ticks, scale bars and compass are solved around the QR modules; editable ink and paper colours plus a deterministic Shuffle terrain.
+
+### Customization
+- **Transform** — gently rotate (-15° to 15°), skew or scale any generated code inside a padded canvas; the scan gate validates the transformed result before export.
+- **Inverted colours** — the "Inverted ink" preset swaps to light modules on a dark surface; the scan gate attempts both normal and inverted decoding and warns that some scanner apps may not read inverted codes.
+- **Error correction and margins** — adjustable for Classic, Fluid and Blocks; Blocks exposes how many Reed-Solomon data blocks and error-correction codewords the symbol uses.
 
 ### Poster frame
 After any QR is generated, wrap it in a **Stack**, **Wide** or **Circle** poster with headline, subtitle, call-to-action, background and accent colours. Poster copy is fitted deterministically, and the composed poster is scan-checked before export.
@@ -65,7 +71,7 @@ The development server listens on http://127.0.0.1:5173/.
 ## Testing and verification
 
 ```sh
-npm test          # Vitest: 171 tests across renderer, cache, export, PWA, doodle and topography scannability
+npm test          # Vitest: 282 tests across renderer, cache, export, PWA, doodle and topography scannability
 npm run build     # tsc + Vite production build
 npm audit         # expect 0 vulnerabilities
 ```
@@ -162,5 +168,6 @@ See [`docs/README.md`](docs/README.md) for the research, audit and decision reco
 - MIT License — see [LICENSE](LICENSE).
 - Doodle and Icons styles are adapted from [Doodle QR](https://qr.arman.wtf/) by [@codingwitharman](https://x.com/codingwitharman), published under the MIT License at [iarmankhan/doodle-qr](https://github.com/iarmankhan/doodle-qr).
 - Topography and the Lettering doodle mechanism are original clean-room implementations; the public demos at [QR doodler](https://qrdoodle.juckul.com/) were studied for behaviour and inspiration, and no code was copied from that site.
+- The Blocks error-correction visualisation, Transform controls and inverted-colour guidance are inspired by Lyra's 40C3 talk [“You're telling me a QR coded this”](https://media.ccc.de/v/40c3-2813-youre-telling-me-a-qr-coded-this).
 - Plus Jakarta Sans is self-hosted under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
 - QR Code is a registered trademark of DENSO WAVE INCORPORATED.

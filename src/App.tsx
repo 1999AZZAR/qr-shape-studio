@@ -31,10 +31,13 @@ import halftoneThumb from "./assets/thumbs/halftone.webp";
 import doodleThumb from "./assets/thumbs/doodle.webp";
 import iconsThumb from "./assets/thumbs/icons.webp";
 import topographyThumb from "./assets/thumbs/topography.webp";
+import blocksThumb from "./assets/thumbs/blocks.webp";
 import { generateQArt, renderQArtSvg, type PixelDetail, type QArtResult } from "./core/qart";
 import { generateHalftone, renderHalftoneSvg, type HalftoneResult } from "./core/halftone";
 import { generateTopographyAsync } from "./core/topography/async";
 import type { TopographyResult } from "./core/topography";
+import { BLOCK_PALETTES, generateBlocks, type BlockPalette, type BlocksResult } from "./core/blocks";
+import { IDENTITY_TRANSFORM, isIdentityTransform, transformSvg, type TransformOptions } from "./core/transform";
 import { writable } from "./core/doodle/engine/index.js";
 import {
   ART_INKS,
@@ -63,6 +66,7 @@ const VARIANTS: Array<{ value: Variant; label: string; detail: string; thumb: st
   { value: "halftone", label: "Halftone", detail: "Your photo as texture. Needs an image.", thumb: halftoneThumb },
   { value: "doodle", label: "Doodle", detail: "Hand-drawn marker page or lettering.", thumb: doodleThumb },
   { value: "icons", label: "Icons", detail: "A grid of flat-colour icons.", thumb: iconsThumb },
+  { value: "blocks", label: "Blocks", detail: "Colour-coded codeword blocks and error correction.", thumb: blocksThumb },
   { value: "topography", label: "Topo", detail: "Contour map sheet solved around your link.", thumb: topographyThumb },
 ];
 
@@ -331,6 +335,12 @@ export function App() {
   const [artGenerating, setArtGenerating] = useState(false);
   const [topographyResult, setTopographyResult] = useState<(TopographyResult & { key: string }) | null>(null);
   const [topographyBusy, setTopographyBusy] = useState(false);
+  const [blockPalette, setBlockPalette] = useState<BlockPalette>("signal");
+  const [blocksResult, setBlocksResult] = useState<(BlocksResult & { key: string }) | null>(null);
+  const [rotation, setRotation] = useState(0);
+  const [skewX, setSkewX] = useState(0);
+  const [skewY, setSkewY] = useState(0);
+  const [scalePercent, setScalePercent] = useState(100);
   const [imageBusy, setImageBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logoAsset = useImageAsset(MAX_LOGO_BYTES, () => setErrorCorrection("H"));
@@ -863,6 +873,53 @@ export function App() {
     };
   }, [variant, normalizedData, foreground, backgroundColor, shuffleNonce]);
 
+  const blocksKey = JSON.stringify([
+    normalizedData,
+    errorCorrection,
+    foreground,
+    backgroundColor,
+    blockPalette,
+    margin,
+    size,
+  ]);
+  useEffect(() => {
+    if (variant !== "blocks") {
+      return;
+    }
+    if (!normalizedData) {
+      setBlocksResult(null);
+      setError("Enter a link or some text to generate a QR code.");
+      return;
+    }
+    try {
+      const result = generateBlocks({
+        data: normalizedData,
+        errorCorrection,
+        ink: foreground,
+        paper: backgroundColor,
+        palette: blockPalette,
+        size,
+        margin,
+      });
+      setBlocksResult({ ...result, key: blocksKey });
+      setError(null);
+    } catch (unknownError: unknown) {
+      setBlocksResult(null);
+      setError(unknownError instanceof Error ? friendlyError(unknownError.message) : "Unable to build Blocks");
+    }
+  }, [variant, normalizedData, errorCorrection, foreground, backgroundColor, blockPalette, margin, size, blocksKey]);
+
+  const transformOptions = useMemo<TransformOptions>(
+    () => ({
+      rotate: rotation,
+      skewX,
+      skewY,
+      scale: scalePercent / 100,
+    }),
+    [rotation, skewX, skewY, scalePercent],
+  );
+  const transformActive = !isIdentityTransform(transformOptions);
+
   const artSvg = useMemo(
     () =>
       artResult
@@ -949,6 +1006,18 @@ export function App() {
               text: artResult.text,
             }
           : null;
+      case "blocks":
+        return blocksResult && blocksResult.text === normalizedData
+          ? {
+              ...square,
+              current: blocksResult.key === blocksKey,
+              svg: blocksResult.svg,
+              scanSvg: blocksResult.svg,
+              scanModules: blocksResult.modules + margin * 2,
+              displayModules: blocksResult.modules,
+              text: blocksResult.text,
+            }
+          : null;
       case "topography":
         return topographyResult && topographySvg && topographyResult.text === normalizedData
           ? {
@@ -965,11 +1034,32 @@ export function App() {
     }
   })();
 
+  const transformedBase: OutputView | null = (() => {
+    if (!baseOutput || !transformActive) {
+      return baseOutput;
+    }
+    try {
+      const transformed = transformSvg(baseOutput.svg, size, transformOptions);
+      const height = Math.max(1, Math.round(transformed.height));
+      const svg = transformed.svg.replace(/(<svg[^>]*\bheight=")[^"]*(")/i, `$1${height}$2`);
+      return {
+        ...baseOutput,
+        svg,
+        scanSvg: svg,
+        scanModules: baseOutput.scanModules * transformed.scaleFactor,
+        width: Math.round(transformed.width),
+        height,
+      };
+    } catch {
+      return baseOutput;
+    }
+  })();
+
   const poster =
-    baseOutput && posterEnabled
+    transformedBase && posterEnabled
       ? wrapPoster({
-          innerSvg: baseOutput.svg,
-          innerModules: baseOutput.scanModules,
+          innerSvg: transformedBase.svg,
+          innerModules: transformedBase.scanModules,
           width: size,
           template: posterTemplate,
           title: posterTitle,
@@ -980,16 +1070,16 @@ export function App() {
         })
       : null;
   const output: OutputView | null =
-    baseOutput && poster
+    transformedBase && poster
       ? {
-          ...baseOutput,
+          ...transformedBase,
           svg: poster.svg,
           scanSvg: poster.svg,
           scanModules: poster.scanModules,
           width: poster.width,
           height: poster.height,
         }
-      : baseOutput;
+      : transformedBase;
   const posterFields = Object.entries(poster?.fit ?? {}) as Array<[PosterField, string]>;
   const overflowField = posterFields.find(([, status]) => status === "overflow")?.[0];
   const reducedFields = posterFields.filter(([, status]) => status === "reduced").map(([field]) => POSTER_FIELD_NAMES[field]);
@@ -1013,11 +1103,17 @@ export function App() {
   const usesModules = variant === "classic" || variant === "fluid";
   const isArt = variant === "doodle" || variant === "icons";
   const isTopo = variant === "topography";
+  const isBlocks = variant === "blocks";
+  const usesMargin = usesModules || isBlocks;
+  const usesEcc = usesModules || isBlocks;
+  const blockColors = isBlocks ? BLOCK_PALETTES.find(({ id }) => id === blockPalette)?.colors ?? [] : [];
   const codeColors = usesModules
     ? gradient
       ? [gradient.from, gradient.to, effectiveFinderColor]
       : [foreground, effectiveFinderColor]
-    : [isArt ? ink : foreground];
+    : isBlocks
+      ? [foreground, ...blockColors]
+      : [isArt ? ink : foreground];
   const codeBackground = isArt || (usesModules && backgroundMode === "none") ? "#ffffff" : backgroundColor;
   const contrast = Math.min(...codeColors.map((color) => contrastRatio(color, codeBackground)));
   const contrastNote = contrastWarning(codeColors, codeBackground);
@@ -1038,7 +1134,7 @@ export function App() {
 
   const warnings = [
     contrastNote,
-    usesModules && margin < 4 ? "Quiet zone is below 4 modules. Use at least 4 for reliable scanning." : null,
+    usesMargin && margin < 4 ? "Quiet zone is below 4 modules. Use at least 4 for reliable scanning." : null,
     usesModules && backgroundMode === "none"
       ? "Transparent background is scan-checked on white. Keep it on a light surface."
       : null,
@@ -1095,7 +1191,7 @@ export function App() {
   const fieldError = (() => {
     const candidates: Array<[string, string, string | null, string]> = [
       ["Export width", "output", sizeError, "size"],
-      ["Margin", "output", usesModules ? marginField.error : null, "margin"],
+      ["Margin", "output", usesMargin ? marginField.error : null, "margin"],
       ["Gradient angle", "colour", usesModules && paintMode === "linear" ? angleField.error : null, "gradient-angle"],
       ["Custom SVG path", "style", variant === "classic" && shape === "custom" ? pathFieldError : null, "custom-path"],
       ["ViewBox", "style", variant === "classic" && shape === "custom" ? viewBoxFieldError : null, "custom-viewbox"],
@@ -1329,7 +1425,7 @@ export function App() {
     locked: problemSection === id,
   });
   const transparent = backgroundMode === "none" && usesModules && !posterEnabled;
-  const outputSummary = [`${size} px`, usesModules ? `margin ${margin}` : null, usesModules ? `ECC ${errorCorrection}` : null]
+  const outputSummary = [`${size} px`, usesMargin ? `margin ${margin}` : null, usesEcc ? `ECC ${errorCorrection}` : null]
     .filter(Boolean)
     .join(" · ");
   const applyPreset = (code: string, paper: string) => {
@@ -1452,7 +1548,7 @@ export function App() {
               ) : error ? (
                 <div className={stopped ? "error-state neutral" : "error-state"}>
                   <p>{error}</p>
-                  {(isArt || isTopo) && !stopped ? (
+                  {(isArt || isTopo || isBlocks) && !stopped ? (
                     <button
                       className="secondary-button"
                       type="button"
@@ -1666,7 +1762,7 @@ export function App() {
 
             <Section
               {...sectionProps("style")}
-              title={isArt ? "Drawing" : isTopo ? "Terrain" : needsImage ? "Detail" : "Shape"}
+              title={isArt ? "Drawing" : isTopo ? "Terrain" : isBlocks ? "Blocks" : needsImage ? "Detail" : "Shape"}
               summary={
                 variant === "classic"
                   ? `${capitalise(shape)} dots, ${finderShape} eyes`
@@ -1676,7 +1772,9 @@ export function App() {
                       : "Marker page"
                     : isTopo
                       ? "Contour map"
-                      : undefined
+                      : isBlocks
+                        ? `${capitalise(blockPalette)} palette`
+                        : undefined
               }
             >
               {variant === "classic" ? (
@@ -1849,6 +1947,37 @@ export function App() {
                   )}
                 </>
               ) : null}
+              {isBlocks ? (
+                <>
+                  <Segmented
+                    title="Block palette"
+                    help="blocks-palette"
+                    className="tiles four"
+                    options={BLOCK_PALETTES.map((palette) => ({
+                      value: palette.id,
+                      label: palette.name,
+                      graphic: (
+                        <span
+                          className="block-swatch"
+                          style={{
+                            background: `linear-gradient(90deg, ${palette.colors.slice(0, 4).join(", ")})`,
+                          }}
+                          aria-hidden="true"
+                        />
+                      ),
+                    }))}
+                    value={blockPalette}
+                    onChange={setBlockPalette}
+                  />
+                  {blocksResult ? (
+                    <p className="field-note">
+                      Version {blocksResult.version} · {blocksResult.blocks} data block
+                      {blocksResult.blocks === 1 ? "" : "s"} · {blocksResult.errorCodewords} error-correction codewords.
+                      Data modules use the palette; lighter tints are error correction.
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
               {isTopo ? (
                 <p className="field-note">
                   The contour lines are solved around your link, so the map changes with the content. Use Shuffle above the
@@ -1894,7 +2023,7 @@ export function App() {
                   </div>
                   <ColorField
                     id={needsImage ? "image-foreground" : "foreground"}
-                    label={isTopo ? "Ink" : "Foreground"}
+                    label={isTopo || isBlocks ? "Ink" : "Foreground"}
                     value={foreground}
                     onChange={setForeground}
                     {...colorProps}
@@ -1910,11 +2039,11 @@ export function App() {
                       onChange={setBackgroundMode}
                     />
                   ) : null}
-                  {needsImage || isTopo || backgroundMode === "colored" ? (
+                  {needsImage || isTopo || isBlocks || backgroundMode === "colored" ? (
                     <>
                       <ColorField
                         id={needsImage ? "image-background" : "background"}
-                        label={isTopo ? "Paper" : "Background"}
+                        label={isTopo || isBlocks ? "Paper" : "Background"}
                         value={backgroundColor}
                         onChange={setBackgroundColor}
                         {...colorProps}
@@ -2104,23 +2233,59 @@ export function App() {
               ) : null}
             </Section>
 
+            <Section
+              {...sectionProps("transform")}
+              title="Transform"
+              summary={transformActive ? "Tilted" : "None"}
+            >
+              <SliderField
+                id="rotation"
+                label="Rotation"
+                help="transform"
+                min={-15}
+                max={15}
+                value={rotation}
+                suffix="°"
+                onChange={setRotation}
+              />
+              <SliderField id="skew-x" label="Skew X" min={-12} max={12} value={skewX} suffix="°" onChange={setSkewX} />
+              <SliderField id="skew-y" label="Skew Y" min={-12} max={12} value={skewY} suffix="°" onChange={setSkewY} />
+              <SliderField id="scale" label="Scale" min={80} max={100} value={scalePercent} suffix="%" onChange={setScalePercent} />
+              {transformActive ? (
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={() => {
+                    setRotation(0);
+                    setSkewX(0);
+                    setSkewY(0);
+                    setScalePercent(100);
+                  }}
+                >
+                  Reset transform
+                </button>
+              ) : (
+                <p className="field-note">Keep transforms gentle: the scan check validates each change.</p>
+              )}
+            </Section>
+
             <Section {...sectionProps("output")} title="Output" summary={outputSummary}>
               <Segmented title="Width presets" options={SIZE_PRESETS} value={sizeError ? 0 : size} onChange={(value) => updateSize(String(value))} />
               <SizeField id="size" label="Export width (px)" value={sizeInput} error={sizeError} onChange={updateSize} />
-              {usesModules ? (
-                <>
-                  <NumberField
-                    id="margin"
-                    label="Margin"
-                    help="margin"
-                    min={0}
-                    max={16}
-                    value={marginField.input}
-                    error={marginField.error}
-                    onChange={marginField.update}
-                  />
-                  <Segmented title="Error correction" help="ecc" options={ERROR_LEVELS} value={errorCorrection} onChange={setErrorCorrection} />
-                </>
+              {usesMargin ? (
+                <NumberField
+                  id="margin"
+                  label="Margin"
+                  help="margin"
+                  min={0}
+                  max={16}
+                  value={marginField.input}
+                  error={marginField.error}
+                  onChange={marginField.update}
+                />
+              ) : null}
+              {usesEcc ? (
+                <Segmented title="Error correction" help="ecc" options={ERROR_LEVELS} value={errorCorrection} onChange={setErrorCorrection} />
               ) : null}
               <details className="code-drawer" onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
                 <summary>

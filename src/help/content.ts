@@ -35,6 +35,14 @@ export const HELP = {
     name: "Message on the code",
     body: "Short words drawn on the design, up to 44 characters. This is not what the code opens; Content is. Characters the pen cannot draw are skipped.",
   },
+  "blocks-palette": {
+    name: "Block palette",
+    body: "Each colour is one Reed-Solomon data block; lighter tints are its error-correction codewords. Changing the palette or error correction redraws the module map while keeping modules dark on light.",
+  },
+  transform: {
+    name: "Transform",
+    body: "Rotates, skews or shrinks the whole design inside a padded canvas. Keep transforms gentle and recheck the scan badge; downloads stay locked until the transformed code passes.",
+  },
   "doodle-mechanism": {
     name: "Doodle mechanism",
     body: "Marker page fills the code with a page of small marker sketches and one message. Lettering writes large hand-lettered phrases in the top, middle and bottom-right spaces, then fits the code around them.",
