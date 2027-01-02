@@ -2,6 +2,7 @@
 //   PLAYWRIGHT_CORE=/path/to/playwright-core CHROME_PATH=/path/to/chrome BASE_URL=http://127.0.0.1:4199/ node e2e/a11y.mjs
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import QRCode from "qrcode";
 
 const { PLAYWRIGHT_CORE, CHROME_PATH, BASE_URL = "http://127.0.0.1:4199/", SHOTS_DIR } = process.env;
 if (!PLAYWRIGHT_CORE || !CHROME_PATH) {
@@ -206,6 +207,82 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
   check((await verdict(page)) === "pass", "topography custom ink and paper scan");
   const topoSvg = await page.locator(".svg-canvas").innerHTML();
   check(topoSvg.includes("#0f3d2e") && topoSvg.includes("#f4f1e8"), "topography applies chosen colours");
+  await page.context().close();
+}
+
+// Existing QR input: upload and drop images into Content, including Wi-Fi and vCard payloads.
+{
+  const page = await open();
+  const wifiPayload = "WIFI:T:WPA;S:Café\\;Guest;P:test1234;H:false;;";
+  const wifiPng = await QRCode.toBuffer(wifiPayload, { errorCorrectionLevel: "H", width: 480, margin: 4 });
+  await page.locator("#qr-input-file").setInputFiles({ name: "wifi-qr.png", mimeType: "image/png", buffer: wifiPng });
+  await page.waitForFunction(
+    (expected) => document.querySelector("#qr-input-status")?.textContent?.includes(expected),
+    "Wi-Fi network “Café;Guest”",
+    { timeout: 10000 },
+  );
+  check((await page.locator("#qr-data").inputValue()) === wifiPayload, "import QR fills exact Wi-Fi payload");
+  check((await page.locator("#qr-input-status").innerText()).includes("Wi-Fi network “Café;Guest”"), "import QR describes Wi-Fi");
+  check((await verdict(page)) === "pass", "imported Wi-Fi QR scans in Classic");
+  await variant(page, "Blocks");
+  check((await verdict(page)) === "pass", "imported Wi-Fi QR scans in Blocks");
+  await variant(page, "Classic");
+  const vcardPayload = "BEGIN:VCARD\nVERSION:3.0\nFN:Ada Lovelace\nN:Lovelace;Ada;;;\nTEL:+441234567890\nEND:VCARD";
+  const vcardPng = await QRCode.toBuffer(vcardPayload, { errorCorrectionLevel: "H", width: 480, margin: 4 });
+  await page.locator("#qr-input-file").setInputFiles({ name: "contact.png", mimeType: "image/png", buffer: vcardPng });
+  await page.waitForFunction(
+    (expected) => document.querySelector("#qr-input-status")?.textContent?.includes(expected),
+    "Contact card “Ada Lovelace”",
+    { timeout: 10000 },
+  );
+  check((await page.locator("#qr-data").inputValue()) === vcardPayload, "import QR preserves vCard newlines");
+  check((await verdict(page)) === "pass", "imported vCard scans");
+  await page.locator("#qr-input-file").setInputFiles({ name: "blank.png", mimeType: "image/png", buffer: png });
+  await page.locator("#qr-input-status.inline-error").waitFor({ timeout: 5000 });
+  check((await page.locator("#qr-input-status").innerText()).includes("No QR code found"), "non-QR image explained");
+  await page.evaluate(
+    async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const file = new File([bytes], "drop.png", { type: "image/png" });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const target = document.querySelector(".content-field");
+      target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    },
+    wifiPng.toString("base64"),
+  );
+  await page.waitForFunction(
+    (expected) => document.querySelector("#qr-data")?.value === expected,
+    wifiPayload,
+    { timeout: 10000 },
+  );
+  check(true, "dropped QR image imported");
+  const svgPayload = "https://example.com/from-svg";
+  const svgCode = await QRCode.toString(svgPayload, { type: "svg", errorCorrectionLevel: "H", width: 480, margin: 4 });
+  await page.locator("#qr-input-file").setInputFiles({ name: "link.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svgCode) });
+  await page.waitForFunction(
+    (expected) => document.querySelector("#qr-data")?.value === expected,
+    svgPayload,
+    { timeout: 10000 },
+  );
+  check((await page.locator("#qr-input-status").innerText()).includes("Link example.com"), "SVG QR imported");
+  const invertedPayload = "WIFI:S:Inverted;T:WPA;P:test1234;;";
+  const invertedPng = await QRCode.toBuffer(invertedPayload, {
+    errorCorrectionLevel: "H",
+    width: 480,
+    margin: 4,
+    color: { dark: "#f8fafc", light: "#111827" },
+  });
+  await page.locator("#qr-input-file").setInputFiles({ name: "inverted.png", mimeType: "image/png", buffer: invertedPng });
+  await page.waitForFunction(
+    (expected) => document.querySelector("#qr-data")?.value === expected,
+    invertedPayload,
+    { timeout: 10000 },
+  );
+  check(true, "inverted QR image imported");
+  check((await verdict(page)) === "pass", "inverted QR import scans");
+  await page.screenshot({ path: "/tmp/opencode/qr_input_ui.png", fullPage: true });
   await page.context().close();
 }
 

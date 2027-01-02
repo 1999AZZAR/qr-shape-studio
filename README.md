@@ -18,6 +18,9 @@ QR Shape Studio turns a link or text into a styled QR code, verifies it with a l
 - **Blocks** — colour-codes every Reed-Solomon data block across the symbol. **Weave** draws pastel byte trails behind rounded data tiles with diamond repair markers for error correction; **Tiles** keeps the flat block map. Four curated palettes, editable ink/paper, margin and error-correction controls.
 - **Topography** — a contour-map sheet where elevation contours, grid, ticks, scale bars and compass are solved around the QR modules; editable ink and paper colours plus a deterministic Shuffle terrain.
 
+### Existing QR input
+- **Read an existing QR code** — upload, drop or paste a QR image (PNG, JPG, WebP, GIF or SVG), or scan one with the camera where the browser allows it. The decoded payload fills **Content** exactly, including multiline **vCard**, **Wi-Fi** (`WIFI:`), mailto, tel, SMS, geo, OTP and link payloads, then every style, transform and export applies to the imported content. Decoding and camera frames stay in the browser.
+
 ### Customization
 - **Transform** — gently rotate (-15° to 15°), skew or scale any generated code inside a padded canvas; the scan gate validates the transformed result before export.
 - **Inverted colours** — the "Inverted ink" preset swaps to light modules on a dark surface; the scan gate attempts both normal and inverted decoding and warns that some scanner apps may not read inverted codes.
@@ -71,7 +74,7 @@ The development server listens on http://127.0.0.1:5173/.
 ## Testing and verification
 
 ```sh
-npm test          # Vitest: 283 tests across renderer, cache, export, PWA, doodle and topography scannability
+npm test          # Vitest: 291 tests across renderer, cache, export, PWA, doodle and topography scannability
 npm run build     # tsc + Vite production build
 npm audit         # expect 0 vulnerabilities
 ```

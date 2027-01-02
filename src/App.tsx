@@ -1,5 +1,16 @@
-import { Check, Copy, Download, FileCode2, ImagePlus, Shuffle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactElement } from "react";
+import { Camera, Check, Copy, Download, FileCode2, ImagePlus, ScanLine, Shuffle, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type CSSProperties,
+  type DragEvent,
+  type FocusEvent,
+  type ReactElement,
+} from "react";
 import { ColorField } from "./components/ColorField";
 import { FieldHead, GroupHead } from "./components/FieldHead";
 import { HelpTip } from "./components/HelpTip";
@@ -53,6 +64,7 @@ import {
   type LetteringWords,
 } from "./core/doodle/generate";
 import { contrastRatio, contrastWarning } from "./core/scan/contrast";
+import { decodeQrFile, decodeQrPixels, describeQrContent } from "./core/qr/input";
 import { useAnnouncement } from "./hooks/useAnnouncement";
 import { useNumberInput } from "./hooks/useNumberInput";
 import { useScanGate } from "./hooks/useScanGate";
@@ -335,6 +347,12 @@ export function App() {
   const [artGenerating, setArtGenerating] = useState(false);
   const [topographyResult, setTopographyResult] = useState<(TopographyResult & { key: string }) | null>(null);
   const [topographyBusy, setTopographyBusy] = useState(false);
+  const [qrImporting, setQrImporting] = useState(false);
+  const [qrImportError, setQrImportError] = useState<string | null>(null);
+  const [qrImportNote, setQrImportNote] = useState<string | null>(null);
+  const [contentOver, setContentOver] = useState(false);
+  const [cameraAvailable, setCameraAvailable] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
   const [blockPalette, setBlockPalette] = useState<BlockPalette>("signal");
   const [blockLook, setBlockLook] = useState<BlockLook>("weave");
   const [blocksResult, setBlocksResult] = useState<(BlocksResult & { key: string }) | null>(null);
@@ -372,6 +390,11 @@ export function App() {
   const [copied, setCopied] = useState(false);
   const [dockVisible, setDockVisible] = useState(false);
   const matRef = useRef<HTMLDivElement>(null);
+  const qrImportJobRef = useRef(0);
+  const cameraRequestRef = useRef(0);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraTimerRef = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const pendingDockFocusRef = useRef<"svg" | "png" | null>(null);
   const previewSvgRef = useRef<HTMLButtonElement>(null);
   const previewPngRef = useRef<HTMLButtonElement>(null);
@@ -1414,6 +1437,200 @@ export function App() {
     matRef.current?.scrollIntoView({ block: "center" });
   };
 
+  useEffect(() => {
+    setCameraAvailable(typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia));
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    cameraRequestRef.current += 1;
+    if (cameraTimerRef.current !== null) {
+      window.clearInterval(cameraTimerRef.current);
+      cameraTimerRef.current = null;
+    }
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  useEffect(() => {
+    if (!cameraActive) {
+      return;
+    }
+    const video = videoRef.current;
+    const stream = cameraStreamRef.current;
+    if (!video || !stream) {
+      return;
+    }
+    video.srcObject = stream;
+    void video.play().catch(() => undefined);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+      setQrImportError("Camera frames could not be read in this browser. Read a QR image instead.");
+      stopCamera();
+      return;
+    }
+    let stopped = false;
+    const scan = () => {
+      if (stopped || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        return;
+      }
+      const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+      const width = Math.max(24, Math.round(video.videoWidth * scale));
+      const height = Math.max(24, Math.round(video.videoHeight * scale));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      context.drawImage(video, 0, 0, width, height);
+      const frame = context.getImageData(0, 0, width, height);
+      const decoded = decodeQrPixels({ data: frame.data, width, height });
+      if (decoded !== null) {
+        stopped = true;
+        stopCamera();
+        setData(decoded);
+        setQrImportError(null);
+        setQrImportNote(
+          `Read QR from camera: ${describeQrContent(decoded)} · ${decoded.length} character${decoded.length === 1 ? "" : "s"} encoded.`,
+        );
+      }
+    };
+    const timer = window.setInterval(scan, 250);
+    cameraTimerRef.current = timer;
+    return () => {
+      stopped = true;
+      if (cameraTimerRef.current !== null) {
+        window.clearInterval(cameraTimerRef.current);
+        cameraTimerRef.current = null;
+      }
+    };
+  }, [cameraActive, stopCamera]);
+
+  useEffect(
+    () => () => {
+      cameraRequestRef.current += 1;
+      if (cameraTimerRef.current !== null) {
+        window.clearInterval(cameraTimerRef.current);
+        cameraTimerRef.current = null;
+      }
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+    },
+    [],
+  );
+
+  const importQrFile = async (file: File | undefined) => {
+    if (!file) {
+      return;
+    }
+    stopCamera();
+    const job = ++qrImportJobRef.current;
+    setQrImporting(true);
+    setQrImportError(null);
+    setQrImportNote(null);
+    try {
+      const decoded = await decodeQrFile(file);
+      if (job !== qrImportJobRef.current) {
+        return;
+      }
+      setData(decoded);
+      setQrImportError(null);
+      setQrImportNote(
+        `Read QR: ${describeQrContent(decoded)} · ${decoded.length} character${decoded.length === 1 ? "" : "s"} encoded.`,
+      );
+    } catch (unknownError: unknown) {
+      if (job !== qrImportJobRef.current) {
+        return;
+      }
+      setQrImportError(
+        unknownError instanceof Error ? unknownError.message : "Could not read a QR code from that image.",
+      );
+    } finally {
+      if (job === qrImportJobRef.current) {
+        setQrImporting(false);
+      }
+    }
+  };
+
+  const toggleCamera = async () => {
+    if (cameraActive) {
+      stopCamera();
+      return;
+    }
+    setQrImportError(null);
+    setQrImportNote(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setQrImportError("Camera is not available in this browser. Read a QR image instead.");
+      return;
+    }
+    const request = ++cameraRequestRef.current;
+    setQrImporting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      if (request !== cameraRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      cameraStreamRef.current = stream;
+      stream.getVideoTracks().forEach((track) => track.addEventListener("ended", stopCamera, { once: true }));
+      setCameraActive(true);
+      setQrImporting(false);
+    } catch {
+      if (request !== cameraRequestRef.current) {
+        return;
+      }
+      setQrImporting(false);
+      setQrImportError("Camera permission was blocked or no camera is available. Read a QR image instead.");
+    }
+  };
+
+  const handleContentChange = (value: string) => {
+    stopCamera();
+    setData(value);
+    setQrImportError(null);
+    setQrImportNote(null);
+  };
+
+  const handleContentPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const imageItem = Array.from(event.clipboardData.items).find(
+      (item) => item.kind === "file" && item.type.startsWith("image/"),
+    );
+    const file = imageItem?.getAsFile();
+    if (file) {
+      event.preventDefault();
+      void importQrFile(file);
+    }
+  };
+
+  const handleContentDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) {
+      return;
+    }
+    event.preventDefault();
+    setContentOver(true);
+  };
+
+  const handleContentDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setContentOver(false);
+    }
+  };
+
+  const handleContentDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setContentOver(false);
+    const file = event.dataTransfer.files[0];
+    if (file) {
+      void importQrFile(file);
+    }
+  };
+
   const colorProps = { resetSignal: colorResetSignal, onInvalid: reportHex };
   const sectionProps = (id: string) => ({
     id,
@@ -1463,17 +1680,78 @@ export function App() {
 
       <main className="workspace" onFocus={revealFocused}>
         <div className="brief">
-          <div className="field-group content-field">
+          <div
+            className={contentOver ? "field-group content-field over" : "field-group content-field"}
+            onDragOver={handleContentDragOver}
+            onDragLeave={handleContentDragLeave}
+            onDrop={handleContentDrop}
+          >
             <FieldHead help="content">
               <label htmlFor="qr-data">Content</label>
+              <div className="qr-input-tools">
+                <label className="qr-file-target" htmlFor="qr-input-file" aria-disabled={qrImporting}>
+                  <ScanLine size={16} aria-hidden="true" />
+                  <span>{qrImporting ? "Reading…" : "Read QR"}</span>
+                  <input
+                    id="qr-input-file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                    aria-label="Read an existing QR image"
+                    disabled={qrImporting}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      void importQrFile(file);
+                    }}
+                  />
+                </label>
+                {cameraAvailable ? (
+                  <button
+                    className="qr-camera-button"
+                    type="button"
+                    aria-label={cameraActive ? "Stop camera" : "Scan an existing QR with camera"}
+                    title={cameraActive ? "Stop camera" : "Scan with camera"}
+                    aria-pressed={cameraActive}
+                    disabled={qrImporting && !cameraActive}
+                    onClick={() => {
+                      void toggleCamera();
+                    }}
+                  >
+                    {cameraActive ? <X size={16} aria-hidden="true" /> : <Camera size={16} aria-hidden="true" />}
+                  </button>
+                ) : null}
+              </div>
             </FieldHead>
             <textarea
               id="qr-data"
               value={data}
-              onChange={(event) => setData(event.target.value)}
+              onChange={(event) => handleContentChange(event.target.value)}
+              onPaste={handleContentPaste}
               rows={2}
               spellCheck={false}
+              aria-describedby={qrImportError || qrImportNote ? "qr-input-status" : undefined}
             />
+            {cameraActive ? (
+              <div className="qr-camera">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  aria-label="Camera viewfinder for reading a QR code"
+                />
+                <p className="field-note">Hold the QR code inside the frame. Video stays on this device.</p>
+              </div>
+            ) : null}
+            {qrImportError ? (
+              <p className="inline-error" id="qr-input-status" role="alert">
+                {qrImportError}
+              </p>
+            ) : qrImportNote ? (
+              <p className="field-note" id="qr-input-status" role="status">
+                {qrImportNote}
+              </p>
+            ) : null}
             {normalizedData && normalizedData !== data.trim() ? (
               <p className="field-note">
                 Encodes: <code>{normalizedData}</code>

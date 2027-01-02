@@ -1,7 +1,7 @@
 export const HELP = {
   content: {
     name: "Content",
-    body: "The link or text people get when they scan. A bare address like example.com gets https:// added. Shorter content gives bigger squares that are easier to scan.",
+    body: "Link or text people get when they scan. Bare domains get https:// added. Shorter content scans better. You can also read an existing QR image, drop or paste one, or scan it with the camera.",
   },
   scan: {
     name: "Scan check",
