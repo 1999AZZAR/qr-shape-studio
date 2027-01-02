@@ -74,7 +74,7 @@ export const FILLS: Record<string, string>;
 export function lettering(word: string): string;
 /** The message reduced to characters the pen can write. */
 export function writable(message: string): string;
-export function fits(text: string, version: number): boolean;
+export function fits(text: string, version: number, level?: 'L' | 'M' | 'H'): boolean;
 
 export interface SolveOptions {
   text: string;
@@ -87,6 +87,8 @@ export interface SolveOptions {
   passes?: number;
   heat?: number;
   rand?: () => number;
+  /** Error correction level. The Doodle/Icons engine uses L; Topography uses H. */
+  level?: 'L' | 'M' | 'H';
 }
 
 export interface SolveResult {
@@ -97,5 +99,7 @@ export interface SolveResult {
 }
 
 export function solve(options: SolveOptions): SolveResult;
+/** Clears cached solver forms between independent art jobs. */
+export function resetSolveCache(): void;
 /** QR version for an icons page, or null if the text is too long. */
 export function versionFor(text: string): number | null;

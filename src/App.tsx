@@ -63,7 +63,7 @@ const VARIANTS: Array<{ value: Variant; label: string; detail: string; thumb: st
   { value: "halftone", label: "Halftone", detail: "Your photo as texture. Needs an image.", thumb: halftoneThumb },
   { value: "doodle", label: "Doodle", detail: "Hand-drawn marker page or lettering.", thumb: doodleThumb },
   { value: "icons", label: "Icons", detail: "A grid of flat-colour icons.", thumb: iconsThumb },
-  { value: "topography", label: "Topography", detail: "Contour map sheet solved around your link.", thumb: topographyThumb },
+  { value: "topography", label: "Topo", detail: "Contour map sheet solved around your link.", thumb: topographyThumb },
 ];
 
 const DOODLE_MECHANISMS: Array<{ value: "marker" | "lettering"; label: string }> = [

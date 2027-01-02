@@ -31,6 +31,61 @@ for (const v of Object.values(VERSIONS)) {
       v.sent.push([b, size + i]);
     });
 }
+// Error correction M specs for the small sizes used by the Topography style.
+const VERSIONS_M = {
+  1: { blocks: [16], ec: 10, t: 4, align: [] },
+  2: { blocks: [28], ec: 16, t: 7, align: [6, 18] },
+  3: { blocks: [44], ec: 26, t: 12, align: [6, 22] },
+  4: { blocks: [32, 32], ec: 18, t: 8, align: [6, 26] },
+  5: { blocks: [43, 43], ec: 24, t: 11, align: [6, 30] },
+  6: { blocks: [27, 27, 27, 27], ec: 16, t: 7, align: [6, 34] },
+  7: { blocks: [31, 31, 31, 31], ec: 18, t: 8, align: [6, 22, 38] },
+};
+for (const v of Object.values(VERSIONS_M)) {
+  v.data = v.blocks.reduce((a, b) => a + b, 0);
+  v.total = v.data + v.ec * v.blocks.length;
+  v.sent = [];
+  for (let i = 0; i < Math.max(...v.blocks); i++)
+    v.blocks.forEach((size, b) => {
+      if (i < size) v.sent.push([b, i]);
+    });
+  for (let i = 0; i < v.ec; i++)
+    v.blocks.forEach((size, b) => {
+      v.sent.push([b, size + i]);
+    });
+}
+
+// Error correction H specs for the small sizes used by the Topography style.
+const VERSIONS_H = {
+  1: { blocks: [9], ec: 17, t: 8, align: [] },
+  2: { blocks: [16], ec: 28, t: 13, align: [6, 18] },
+  3: { blocks: [13, 13], ec: 22, t: 10, align: [6, 22] },
+  4: { blocks: [9, 9, 9, 9], ec: 16, t: 7, align: [6, 26] },
+  5: { blocks: [11, 11, 12, 12], ec: 22, t: 10, align: [6, 30] },
+  6: { blocks: [15, 15, 15, 15], ec: 28, t: 13, align: [6, 34] },
+  7: { blocks: [13, 13, 13, 13, 14], ec: 26, t: 12, align: [6, 22, 38] },
+};
+for (const v of Object.values(VERSIONS_H)) {
+  v.data = v.blocks.reduce((a, b) => a + b, 0);
+  v.total = v.data + v.ec * v.blocks.length;
+  v.sent = [];
+  for (let i = 0; i < Math.max(...v.blocks); i++)
+    v.blocks.forEach((size, b) => {
+      if (i < size) v.sent.push([b, i]);
+    });
+  for (let i = 0; i < v.ec; i++)
+    v.blocks.forEach((size, b) => {
+      v.sent.push([b, size + i]);
+    });
+}
+const TABLES = { L: VERSIONS, M: VERSIONS_M, H: VERSIONS_H };
+const FORMAT_LEVEL = { L: 1, M: 0, H: 2 };
+function tableFor(version, level) {
+  const table = TABLES[level]?.[version];
+  if (!table) throw new Error('version must be 1-13');
+  return table;
+}
+
 const ALNUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 const MASKS = [
   (x, y) => (x + y) % 2 === 0,
@@ -121,8 +176,8 @@ function encode(text, version = 1) {
 }
 
 /** Centres of the alignment squares: every crossing that is not under a finder. */
-function alignments(version) {
-  const { align } = VERSIONS[version];
+function alignments(version, specs = VERSIONS[version]) {
+  const { align } = specs;
   const last = 10 + 4 * version;
   return align
     .flatMap((y) => align.map((x) => [x, y]))
@@ -130,7 +185,7 @@ function alignments(version) {
 }
 
 // Fixed patterns for a version and mask, plus the zigzag order of the other modules.
-function layout(version, mask) {
+function layout(version, mask, specs, level = 'L') {
   const size = 17 + 4 * version;
   const fixed = Array.from({ length: size }, () => new Array(size).fill(null));
   const set = (x, y, v) => {
@@ -150,7 +205,7 @@ function layout(version, mask) {
         const d = Math.max(Math.abs(dx), Math.abs(dy));
         set(cx + dx, cy + dy, d !== 2 && d !== 4);
       }
-  for (const [cx, cy] of alignments(version))
+  for (const [cx, cy] of alignments(version, specs))
     for (let dy = -2; dy <= 2; dy++)
       for (let dx = -2; dx <= 2; dx++) set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
   if (version > 6) {
@@ -166,7 +221,7 @@ function layout(version, mask) {
       set(b, a, v);
     }
   }
-  const fmtData = (1 << 3) | mask; // 01 = level L
+  const fmtData = ((FORMAT_LEVEL[level] ?? 1) << 3) | mask;
   let rem = fmtData;
   for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >> 9) * 0x537);
   const fmt = ((fmtData << 10) | rem) ^ 0x5412;
@@ -205,8 +260,8 @@ const toBits = (bytes) => {
 // QArt: Reed-Solomon is linear over XOR, so each free padding bit flips a fixed
 // set of codeword bits. Gaussian elimination then fixes modules in weight order.
 // Rows are packed 32 bits to a word: XORing them is the hot loop.
-function buildBasis(version, payload) {
-  const { data, ec, blocks, sent, total: codewords } = VERSIONS[version];
+function buildBasis(version, payload, specs) {
+  const { data, ec, blocks, sent, total: codewords } = specs;
   const words = Math.ceil(codewords / 4);
   const head = payload.concat([0, 0, 0, 0]).slice(0, data * 8);
   const freeStart = head.length;
@@ -243,8 +298,8 @@ const SLACK = 0.12; // a smaller gain in importance is not worth exchanging a pi
  * module and no other pivot. Drawings change a little at a time, so the last form for this
  * link is kept, and only pivots that lost their importance are exchanged.
  */
-function reduce(version, basis, weight, order) {
-  const total = VERSIONS[version].total * 8;
+function reduce(specs, basis, weight, order) {
+  const total = specs.total * 8;
   const { count, words } = basis;
   const w = Float64Array.from({ length: total }, (_, i) => weight[order[i][1]][order[i][0]]);
   const byWeight = (list) => list.sort((a, b) => w[b] - w[a] || jumble(a) - jumble(b));
@@ -294,9 +349,9 @@ function reduce(version, basis, weight, order) {
   return { pivots: Array.from(pivots), flips, w, total };
 }
 
-function solveMask(version, mask, basis, reduced, order, target, weight, { spend, worth, passes, heat, rand }) {
-  const { sent, blocks } = VERSIONS[version];
-  const { size, fixed } = layout(version, mask);
+function solveMask(version, mask, specs, level, basis, reduced, order, target, weight, { spend, worth, passes, heat, rand }) {
+  const { sent, blocks } = specs;
+  const { size, fixed } = layout(version, mask, specs, level);
   const { pivots, flips, w, total } = reduced;
   const flat = (x, y) => (MASKS[mask](x, y) ? 1 : 0);
   const want = order.map(([x, y]) => target[y][x] ^ flat(x, y));
@@ -365,9 +420,13 @@ function solveMask(version, mask, basis, reduced, order, target, weight, { spend
 }
 
 let cached = {};
-function basisFor(text, version) {
-  const key = version + text;
-  if (cached.key !== key) cached = { key, basis: buildBasis(version, encode(text, version)) };
+function resetSolveCache() {
+  cached = {};
+}
+
+function basisFor(text, version, specs, level) {
+  const key = level + version + text;
+  if (cached.key !== key) cached = { key, basis: buildBasis(version, encode(text, version), specs) };
   return cached.basis;
 }
 
@@ -379,30 +438,30 @@ function basisFor(text, version) {
  *   worth = a codeword is only sacrificed if that improves the picture by more than this.
  *   mask = use only this mask (default: try all). passes = annealing effort (default 0), heat = how freely it starts out.
  */
-function solve({ text, version, target, weight, spend, worth = 0, mask, passes = 0, heat = 1, rand = Math.random }) {
-  const v = VERSIONS[version];
-  if (!v) throw new Error('version must be 1-13');
-  if (!fits(text, version)) throw new Error('Link too long for this size');
-  const s = Math.max(0, Math.min(v.t, spend ?? Math.floor(v.t / 2)));
-  const basis = basisFor(text, version);
-  const { order } = layout(version, 0);
-  const reduced = reduce(version, basis, weight, order);
+function solve({ text, version, target, weight, spend, worth = 0, mask, passes = 0, heat = 1, rand = Math.random, level = 'L' }) {
+  const specs = tableFor(version, level);
+  if (!fits(text, version, level)) throw new Error('Link too long for this size');
+  const s = Math.max(0, Math.min(specs.t, spend ?? Math.floor(specs.t / 2)));
+  const basis = basisFor(text, version, specs, level);
+  const { order } = layout(version, 0, specs, level);
+  const reduced = reduce(specs, basis, weight, order);
   let best;
   for (const m of mask === undefined ? MASKS.keys() : [mask]) {
-    const r = solveMask(version, m, basis, reduced, order, target, weight, { spend: s, worth, passes, heat, rand });
+    const r = solveMask(version, m, specs, level, basis, reduced, order, target, weight, { spend: s, worth, passes, heat, rand });
     if (!best || r.cost < best.cost) best = r;
   }
   return best;
 }
 
-const fits = (text, version) => encode(text, version).length <= VERSIONS[version].data * 8;
+const fits = (text, version, level = 'L') => encode(text, version).length <= tableFor(version, level).data * 8;
 
 /** Modules no drawing can change for this link and mask: 0, 1, or null where the solver has a say. */
-function settled(text, version, mask) {
-  const { size, fixed, order } = layout(version, mask);
+function settled(text, version, mask, level = 'L') {
+  const specs = tableFor(version, level);
+  const { size, fixed, order } = layout(version, mask, specs, level);
   const bits = encode(text, version).concat([0, 0, 0, 0]);
   const known = fixed.map((row) => row.slice());
-  const { sent, blocks } = VERSIONS[version];
+  const { sent, blocks } = specs;
   const from = blocks.map((_, b) => blocks.slice(0, b).reduce((a, n) => a + n, 0));
   sent.forEach(([b, i], c) => {
     if (i < blocks[b])
@@ -415,4 +474,4 @@ function settled(text, version, mask) {
   return { size, known };
 }
 
-export { solve, fits, settled, encode, alignments, VERSIONS };
+export { solve, fits, settled, encode, alignments, VERSIONS, resetSolveCache };

@@ -1,4 +1,4 @@
-import { encodeQRCode } from "../qr/encoder";
+import { fits, resetSolveCache, solve } from "../doodle/engine/index.js";
 
 export interface TopographyOptions {
   data: string;
@@ -30,7 +30,9 @@ const LEGEND_HEIGHT = 6.2;
 const FINE = 6;
 const THIN = 0.17;
 const THICK = 0.25;
-const QUIET_CLEAR = 1;
+const CODE_THIN = 0.29;
+const CODE_THICK = 0.36;
+const QUIET_CLEAR = 0;
 const MAX_VERSION = 7;
 
 const DARK = 1;
@@ -42,7 +44,7 @@ const KNOT = 5;
 const CLIFF = 12;
 const KEEP = 0.8;
 const SLOPE = 1.5;
-const ROUNDS = 5;
+const ROUNDS = 8;
 
 function escapeXml(value: string): string {
   return value
@@ -107,6 +109,7 @@ interface Segment {
   bx: number;
   by: number;
   radius: number;
+  codeRadius: number;
 }
 
 function buildBaseTerrain(width: number, height: number, random: Random): Float64Array {
@@ -580,6 +583,176 @@ function wrapText(text: string, maxChars: number, maxLines: number): string[] {
   return lines.slice(0, maxLines);
 }
 
+interface LineShape extends Contour {
+  radius: number;
+}
+
+function isSolidModule(x: number, y: number, n: number): boolean {
+  if ((x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8)) return true;
+  return n > 21 && x >= n - 9 && x < n - 4 && y >= n - 9 && y < n - 4;
+}
+
+function easeLines(
+  lines: LineShape[],
+  matrix: boolean[][],
+  n: number,
+): void {
+  if (!lines.length) return;
+  const SLACK = 0.05;
+  const CLEAR = 0.2;
+  const codeLeft = PADDING_X;
+  const codeTop = PADDING_Y;
+  const weights: Float32Array[] = [];
+  for (const line of lines) {
+    const w = new Float32Array(line.points.length);
+    for (let i = 0; i < line.points.length; i += 1) {
+      const [x, y] = line.points[i];
+      const outside = Math.max(codeLeft - x, x - codeLeft - n, codeTop - y, y - codeTop - n);
+      w[i] = outside < 1.5 ? 1 : Math.max(0, 1 - (outside - 1.5) / 3);
+    }
+    weights.push(w);
+  }
+
+  // Find the closest contour point for each dark module that a line passes near.
+  const pins: Array<{ line: number; point: number; x: number; y: number }> = [];
+  const buckets = new Map<string, Array<{ line: number; point: number; x: number; y: number }>>();
+  for (let li = 0; li < lines.length; li += 1) {
+    const pts = lines[li].points;
+    for (let k = 0; k < pts.length; k += 1) {
+      const key = `${Math.floor(pts[k][0])},${Math.floor(pts[k][1])}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = [];
+        buckets.set(key, bucket);
+      }
+      bucket.push({ line: li, point: k, x: pts[k][0], y: pts[k][1] });
+    }
+  }
+  for (let my = 0; my < n; my += 1) {
+    for (let mx = 0; mx < n; mx += 1) {
+      if (!matrix[my][mx] || isSolidModule(mx, my, n)) continue;
+      const cx = codeLeft + mx + 0.5;
+      const cy = codeTop + my + 0.5;
+      let best = 0.56;
+      let at: { line: number; point: number; x: number; y: number } | null = null;
+      const bx = Math.floor(cx);
+      const by = Math.floor(cy);
+      for (let oy = -1; oy <= 1; oy += 1) {
+        for (let ox = -1; ox <= 1; ox += 1) {
+          const bucket = buckets.get(`${bx + ox},${by + oy}`);
+          if (!bucket) continue;
+          for (const candidate of bucket) {
+            const dx = candidate.x - cx;
+            const dy = candidate.y - cy;
+            const d = dx * dx + dy * dy;
+            if (d < best * best) {
+              best = Math.sqrt(d);
+              at = { line: candidate.line, point: candidate.point, x: cx, y: cy };
+            }
+          }
+        }
+      }
+      if (at) pins.push(at);
+    }
+  }
+
+  const getIndex = (line: LineShape, index: number): number => {
+    const length = line.points.length;
+    if (line.closed) return ((index % length) + length) % length;
+    return Math.max(0, Math.min(length - 1, index));
+  };
+
+  for (let iteration = 0; iteration < 150; iteration += 1) {
+    // Smooth each line and push it clear of light module centres.
+    for (let li = 0; li < lines.length; li += 1) {
+      const line = lines[li];
+      const pts = line.points;
+      const w = weights[li];
+      const nPts = pts.length;
+      if (nPts < 2) continue;
+      const next: Array<[number, number]> = new Array(nPts);
+      const z = line.closed ? 0.1 : 0.3;
+      for (let k = 0; k < nPts; k += 1) {
+        const weight = w[k];
+        const p = pts[k];
+        if (!weight) {
+          next[k] = [p[0], p[1]];
+          continue;
+        }
+        if (!line.closed && (k === 0 || k === nPts - 1)) {
+          next[k] = [p[0], p[1]];
+          continue;
+        }
+        const a = pts[getIndex(line, k - 1)];
+        const b = pts[getIndex(line, k + 1)];
+        const aa = pts[getIndex(line, k - 2)];
+        const bb = pts[getIndex(line, k + 2)];
+        let x =
+          p[0] +
+          weight *
+            (z * ((a[0] + b[0]) / 2 - p[0]) +
+              0.05 * (4 * (a[0] + b[0]) - aa[0] - bb[0] - 6 * p[0]));
+        let y =
+          p[1] +
+          weight *
+            (z * ((a[1] + b[1]) / 2 - p[1]) +
+              0.05 * (4 * (a[1] + b[1]) - aa[1] - bb[1] - 6 * p[1]));
+        const mx = Math.floor(x - codeLeft);
+        const my = Math.floor(y - codeTop);
+        for (let oy = -1; oy <= 1; oy += 1) {
+          for (let ox = -1; ox <= 1; ox += 1) {
+            const tx = mx + ox;
+            const ty = my + oy;
+            if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+            if (matrix[ty][tx] || isSolidModule(tx, ty, n)) continue;
+            const centerX = codeLeft + tx + 0.5;
+            const centerY = codeTop + ty + 0.5;
+            const dx = x - centerX;
+            const dy = y - centerY;
+            const d = Math.hypot(dx, dy);
+            const needed = line.radius + CLEAR;
+            if (d < needed && d > 1e-6) {
+              const push = ((needed - d) / d) * 0.6 * weight;
+              x += dx * push;
+              y += dy * push;
+            }
+          }
+        }
+        next[k] = [x, y];
+      }
+      line.points = next;
+    }
+
+    // Pin contours back through dark module centres with a soft gaussian falloff.
+    for (const pin of pins) {
+      const line = lines[pin.line];
+      const pts = line.points;
+      const nPts = pts.length;
+      let best = 9;
+      let at = pin.point;
+      for (let o = -5; o <= 5; o += 1) {
+        if (!line.closed && (pin.point + o < 0 || pin.point + o >= nPts)) continue;
+        const idx = getIndex(line, pin.point + o);
+        const d = Math.hypot(pts[idx][0] - pin.x, pts[idx][1] - pin.y);
+        if (d < best) {
+          best = d;
+          at = idx;
+        }
+      }
+      pin.point = at;
+      if (best <= SLACK) continue;
+      const moveX = ((pin.x - pts[at][0]) * (best - SLACK)) / best;
+      const moveY = ((pin.y - pts[at][1]) * (best - SLACK)) / best;
+      for (let o = -5; o <= 5; o += 1) {
+        if (!line.closed && (at + o < 0 || at + o >= nPts)) continue;
+        const idx = getIndex(line, at + o);
+        const factor = Math.exp(-(o * o) / 7) * 0.7;
+        pts[idx] = [pts[idx][0] + moveX * factor, pts[idx][1] + moveY * factor];
+      }
+    }
+  }
+}
+
 interface ContourLabel {
   x: number;
   y: number;
@@ -686,18 +859,19 @@ export function generateTopography({
   if (!text.trim()) {
     throw new Error("Enter a link or some text to generate a QR code.");
   }
-  let encoded;
-  try {
-    encoded = encodeQRCode(text, "H");
-  } catch {
+  resetSolveCache();
+  let version = 0;
+  for (const candidate of [2, 3, 4, 5, 6, 7]) {
+    if (fits(text, candidate, "H")) {
+      version = candidate;
+      break;
+    }
+  }
+  if (!version || version > MAX_VERSION) {
     throw new Error("That content is too long for Topography. Keep it under about 100 characters or try another style.");
   }
-  const n = encoded.length;
-  const version = (n - 17) / 4;
-  if (version > MAX_VERSION || !Number.isInteger(version)) {
-    throw new Error("That content is too long for Topography. Keep it under about 100 characters or try another style.");
-  }
-  const matrix: number[][] = encoded.map((row) => row.map((value) => (value ? 1 : 0)));
+  const n = 17 + 4 * version;
+  let matrix: boolean[][] = [];
   const width = n + 2 * PADDING_X;
   const height = n + 2 * PADDING_Y;
   const random = seededRandom(((seed >>> 0) ^ hashText(text)) || 1);
@@ -745,13 +919,54 @@ export function generateTopography({
     flat(n - 9, n - 9, 5, (edge) => level + 0.45 + edge * 0.05);
   }
   relaxField(h, terrain, kind, width, height, 30, random, 0);
+  const freeModules: number[] = [];
   for (let module = 0; module < n * n; module += 1) {
-    const index = at(module);
-    if (kind[index] !== SET) {
-      kind[index] = matrix[Math.floor(module / n)][module % n] ? DARK : LIGHT;
-    }
+    if (kind[at(module)] !== SET) freeModules.push(module);
   }
+  const target = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  const weight = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let round = 0; round < ROUNDS; round += 1) {
+    if (round < ROUNDS - 1) {
+      for (let y = 0; y < n; y += 1) {
+        for (let x = 0; x < n; x += 1) {
+          target[y][x] = 0;
+          weight[y][x] = 0;
+        }
+      }
+      for (const module of freeModules) {
+        const index = at(module);
+        const x = module % n;
+        const y = Math.floor(module / n);
+        const [wish, a] = smoothWish(h, terrain, width, height, index);
+        const previous = kind[index];
+        kind[index] = DARK;
+        const [, darkEnergy] = settleHeight(h, kind, width, height, index, wish, a);
+        kind[index] = LIGHT;
+        const [, lightEnergy] = settleHeight(h, kind, width, height, index, wish, a);
+        kind[index] = previous;
+        const darkCost = Math.sqrt(darkEnergy);
+        const lightCost = Math.sqrt(lightEnergy) * 1.1;
+        target[y][x] = darkCost < lightCost ? 1 : 0;
+        weight[y][x] = Math.abs(darkCost - lightCost) + 0.02;
+      }
+      const fit = solve({
+        text,
+        version,
+        target,
+        weight,
+        spend: 0,
+        worth: 0,
+        passes: 4,
+        rand: random.next,
+        level: "H",
+      });
+      matrix = fit.matrix.map((row) => row.map(Boolean));
+      for (const module of freeModules) {
+        const x = module % n;
+        const y = Math.floor(module / n);
+        kind[at(module)] = matrix[y][x] ? DARK : LIGHT;
+      }
+    }
     relaxField(
       h,
       terrain,
@@ -760,7 +975,7 @@ export function generateTopography({
       height,
       24,
       random,
-      round < ROUNDS - 3 ? 0.5 * (1 - round / ROUNDS) : 0,
+      round < ROUNDS - 2 ? 0.5 * (1 - round / ROUNDS) : 0,
     );
   }
 
@@ -777,11 +992,12 @@ export function generateTopography({
     }
     return true;
   });
-  const lines = rawContours.map((contour) => ({
+  const lines: LineShape[] = rawContours.map((contour) => ({
     ...contour,
     radius: contour.level % 5 === 0 ? THICK : THIN,
   }));
 
+  easeLines(lines, matrix.map((row) => row.map(Boolean)), n);
   const segments: Segment[] = [];
   const covered = new Float32Array(n * n).fill(2);
   for (const line of lines) {
@@ -790,7 +1006,14 @@ export function generateTopography({
     for (let i = 0; i < count - 1; i += 1) {
       const a = points[i % points.length];
       const b = points[(i + 1) % points.length];
-      const segment = { ax: a[0], ay: a[1], bx: b[0], by: b[1], radius: line.radius };
+      const segment = {
+        ax: a[0],
+        ay: a[1],
+        bx: b[0],
+        by: b[1],
+        radius: line.radius,
+        codeRadius: line.level % 5 === 0 ? CODE_THICK : CODE_THIN,
+      };
       segments.push(segment);
       const minX = Math.max(0, Math.floor(Math.min(segment.ax, segment.bx) - PADDING_X - 1));
       const maxX = Math.min(n - 1, Math.ceil(Math.max(segment.ax, segment.bx) - PADDING_X + 1));
@@ -806,7 +1029,7 @@ export function generateTopography({
           let t = length ? ((cx - segment.ax) * dx + (cy - segment.ay) * dy) / length : 0;
           t = Math.max(0, Math.min(1, t));
           const distance =
-            Math.hypot(cx - segment.ax - t * dx, cy - segment.ay - t * dy) - segment.radius;
+            Math.hypot(cx - segment.ax - t * dx, cy - segment.ay - t * dy) - segment.codeRadius;
           const index = y * n + x;
           if (distance < covered[index]) covered[index] = distance;
         }
@@ -827,7 +1050,7 @@ export function generateTopography({
       const index = y * n + x;
       const distance = covered[index];
       if (matrix[y][x]) {
-        spots.push([PADDING_X + x + 0.5, PADDING_Y + y + 0.5]);
+        if (distance > -0.02) spots.push([PADDING_X + x + 0.5, PADDING_Y + y + 0.5]);
       } else if (distance < 0.1) {
         clears.push([PADDING_X + x + 0.5, PADDING_Y + y + 0.5]);
       }
@@ -1032,24 +1255,27 @@ export function generateTopography({
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${svgHeight}" viewBox="0 0 ${f(sheetWidth)} ${f(sheetHeight)}" role="img" aria-label="Topographic map QR code">` +
     `<title>Topographic map QR code</title>` +
-    `<defs><clipPath id="${clipId}"><rect width="${viewWidth}" height="${viewHeight}"/></clipPath></defs>` +
+    `<defs><clipPath id="${clipId}"><rect width="${viewWidth}" height="${viewHeight}"/></clipPath><clipPath id="${clipId}-code"><rect x="${PADDING_X}" y="${PADDING_Y}" width="${n}" height="${n}"/></clipPath></defs>` +
     `<rect width="${f(sheetWidth)}" height="${f(sheetHeight)}" fill="${safePaper}"/>` +
     `<g transform="translate(${BORDER} ${BORDER})" stroke="${safeInk}" stroke-linecap="round" stroke-linejoin="round" fill="none">` +
     `<g clip-path="url(#${clipId})"><g transform="translate(-${TRIM} -${TRIM})">` +
     `<path d="${grid}" stroke-width=".05" stroke-opacity=".28"/>` +
     `<path d="${thinPath}" stroke-width="${f(THIN * 2)}"/>` +
     `<path d="${thickPath}" stroke-width="${f(THICK * 2)}"/>` +
-    (() => {
-      const left = PADDING_X - TRIM;
-      const top = PADDING_Y - TRIM;
-      const clear = QUIET_CLEAR;
-      return (
-        `<rect x="${f(left - clear)}" y="${f(top - clear)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
-        `<rect x="${f(left - clear)}" y="${f(top + n)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
-        `<rect x="${f(left - clear)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>` +
-        `<rect x="${f(left + n)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>`
-      );
-    })() +
+    `<g clip-path="url(#${clipId}-code)"><path d="${thinPath}" stroke-width="${f(CODE_THIN * 2)}"/><path d="${thickPath}" stroke-width="${f(CODE_THICK * 2)}"/></g>` +
+    (QUIET_CLEAR > 0
+      ? (() => {
+          const left = PADDING_X;
+          const top = PADDING_Y;
+          const clear = QUIET_CLEAR;
+          return (
+            `<rect x="${f(left - clear)}" y="${f(top - clear)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
+            `<rect x="${f(left - clear)}" y="${f(top + n)}" width="${f(n + clear * 2)}" height="${clear}" fill="${safePaper}" stroke="none"/>` +
+            `<rect x="${f(left - clear)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>` +
+            `<rect x="${f(left + n)}" y="${f(top)}" width="${clear}" height="${f(n)}" fill="${safePaper}" stroke="none"/>`
+          );
+        })()
+      : "") +
     `<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke="none" fill="${safeInk}">${labelsMarkup}${topsMarkup}</g>` +
     `<g fill="${safePaper}" stroke="none">${clears.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r=".36"/>`).join("")}</g>` +
     `<g fill="${safeInk}" stroke="none">${spots.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r=".4"/>`).join("")}</g>` +

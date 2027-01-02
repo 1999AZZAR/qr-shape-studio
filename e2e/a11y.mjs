@@ -120,7 +120,7 @@ async function auditHelp(page, label, { interact }) {
 const counts = {};
 for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]) {
   const page = await open({ width, height });
-  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons", "Topography"]) {
+  for (const name of ["Classic", "Fluid", "Pixel Art", "Halftone", "Doodle", "Icons", "Topo"]) {
     await variant(page, name);
     await expandAll(page);
     if (name === "Classic") {
@@ -134,7 +134,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
       // Doodle generation is random and may legitimately give up; the help must work either way.
       await page.locator(".svg-canvas, .error-state:not(:has-text('Drawing'))").first().waitFor({ timeout: 120000 });
     }
-    if (name === "Topography") {
+    if (name === "Topo") {
       await page.locator(".scan-badge.pass, .scan-badge.fail").waitFor({ timeout: 60000 });
     }
     await page.waitForTimeout(600);
@@ -182,7 +182,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]]
 {
   const page = await open();
   await expandAll(page);
-  await variant(page, "Topography");
+  await variant(page, "Topo");
   check((await verdict(page)) === "pass", "topography default scans");
   await page.waitForTimeout(300);
   const beforeTerrain = await page.locator(".svg-canvas").innerHTML();

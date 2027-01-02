@@ -7,7 +7,7 @@ export { search } from './search.js';
 export { QUIET, lettering } from './doodle-svg.js';
 export { FILLS } from './icon-svg.js';
 export { writable } from './words.js';
-export { fits, solve } from './qr.js';
+export { fits, solve, resetSolveCache } from './qr.js';
 export { versionFor } from './icon-page.js';
 
 export const toSVG = (art, ink, fill) =>
