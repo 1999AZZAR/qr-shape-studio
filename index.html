@@ -56,7 +56,13 @@
   <body>
     <div id="root"></div>
     <section class="about" aria-labelledby="about-heading">
-      <div class="workspace">
+      <details class="about-card" id="how-it-works">
+        <summary class="about-summary">
+          <span class="about-summary-title">How it works</span>
+          <span class="about-summary-meta">Six styles, four steps and scanning tips</span>
+          <svg class="about-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div class="workspace about-body">
         <h2 id="about-heading">Custom QR codes that you can check before you print</h2>
         <p>QR Shape Studio turns a link or text into a styled QR code. The code is generated in your browser,
           read back with a test decoder, and then offered as SVG or PNG. Free to use, no sign-up.</p>
@@ -116,7 +122,8 @@
             <span>QR Shape Studio</span>
           </div>
         </footer>
-      </div>
+        </div>
+      </details>
     </section>
     <script type="module" src="/src/main.tsx"></script>
   </body>

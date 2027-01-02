@@ -1234,7 +1234,17 @@ export function App() {
       </a>
       <header className="topbar workspace">
         <h1>QR Shape Studio</h1>
-        <a href="#about-heading">How it works</a>
+        <a
+          href="#how-it-works"
+          onClick={() => {
+            const explainer = document.getElementById("how-it-works");
+            if (explainer instanceof HTMLDetailsElement) {
+              explainer.open = true;
+            }
+          }}
+        >
+          How it works
+        </a>
       </header>
 
       <main className="workspace" onFocus={revealFocused}>

@@ -1210,11 +1210,69 @@ pre {
 /* ---------- static page section ---------- */
 
 .about {
-  padding: 40px 24px;
-  border-top: 1px solid var(--rule);
+  padding: 0 24px 40px;
   color: var(--ink-2);
   font-size: 0.9375rem;
   line-height: 1.6;
+}
+
+.about-card {
+  width: min(1240px, 100%);
+  margin-inline: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--sheet);
+}
+
+.about-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 18px 24px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.about-summary::-webkit-details-marker {
+  display: none;
+}
+
+.about-summary:hover {
+  background: var(--tint);
+  border-radius: var(--radius-panel);
+}
+
+.about-card[open] > .about-summary {
+  border-bottom: 1px solid var(--rule);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+}
+
+.about-summary-title {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.about-summary-meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.about-chevron {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.about-card[open] .about-chevron {
+  rotate: 180deg;
+}
+
+.about-body {
+  padding: 24px;
 }
 
 .about h2 {
@@ -1366,7 +1424,19 @@ pre {
 
 @media (max-width: 980px) {
   .about {
-    padding: 24px 16px 96px;
+    padding: 0 16px 96px;
+  }
+
+  .about-summary {
+    padding: 16px 18px;
+  }
+
+  .about-summary-meta {
+    display: none;
+  }
+
+  .about-body {
+    padding: 20px;
   }
 
   .colophon {
@@ -1436,7 +1506,8 @@ button:not([aria-disabled="true"]):active,
     transition: opacity var(--base) var(--ease);
   }
 
-  .section > summary > svg {
+  .section > summary > svg,
+  .about-chevron {
     transition: rotate var(--base) var(--ease);
   }
 
